@@ -318,6 +318,10 @@
   min-height: 0;
   overflow: auto;
 }
+/* Content keeps its place when the scrollbar appears. */
+.settings-tabs > .mantine-Tabs-panel:not(.settings-highlights) {
+  scrollbar-gutter: stable;
+}
 .settings-tabs .mantine-InputWrapper-root,
 .settings-tabs .mantine-Group-root > * {
   min-width: 0;
@@ -334,6 +338,8 @@
   padding-block: 4px;
 }
 .settings-tabs .mantine-Button-label {
+  height: auto;
+  line-height: 1.4;
   white-space: normal;
 }
 .settings-tabs .mantine-ActionIcon-root {
@@ -391,11 +397,6 @@
 }
 .settings-preferences-form > .mantine-Checkbox-root {
   grid-column: 1 / -1;
-}
-.settings-profile-cards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
 }
 .settings-profile-card {
   min-width: 0;

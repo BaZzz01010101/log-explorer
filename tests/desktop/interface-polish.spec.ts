@@ -422,7 +422,7 @@ for (const theme of ["light", "dark"]) {
     ).toBe(true);
     const active = pane.getByRole("tab", { name: "Time ranges", exact: true });
     const inactive = pane.getByRole("tab", {
-      name: "Connections",
+      name: "Preferences",
       exact: true,
     });
     expect(

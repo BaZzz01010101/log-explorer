@@ -384,3 +384,78 @@ test("message preview prefers non-empty msg then message in both Table and Hybri
     }
   }
 });
+
+test("Hybrid arrow keys move through unfolded JSON fields and the context menu key opens their menus", async () => {
+  await fixtures();
+  await mode("Hybrid");
+  await page
+    .getByRole("button", { name: "Hide event inspector", exact: true })
+    .click();
+  const row = eventRow("hybrid-0");
+  await row.locator(".inspect-cell").first().click();
+  await page.keyboard.press("ArrowRight");
+  await expect(row.locator(".hybrid-detail .json-line").first()).toBeVisible();
+  const current = () =>
+    row
+      .locator(".json-line[data-json-current='true']")
+      .evaluateAll((lines) => lines.map((line) => line.getAttribute("data-json-path")));
+  const paths = await row
+    .locator(".hybrid-detail .json-line")
+    .evaluateAll((lines) => lines.map((line) => line.getAttribute("data-json-path")));
+  await expect(row).not.toHaveAttribute("data-field-cursor", "true");
+  for (let index = 0; index < 3; index++) {
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(current).toEqual([paths[index]]);
+  }
+  // The row keeps a lighter tint; the field has the selection color.
+  await expect(row).toHaveAttribute("data-field-cursor", "true");
+  await expect(row).toHaveAttribute("data-current", "true");
+  const colors = await row.evaluate((element) => ({
+    field: getComputedStyle(element.querySelector(".json-line[data-json-current='true']")!).backgroundColor,
+    other: getComputedStyle(element.querySelector(".json-line:not([data-json-current])")!).backgroundColor,
+  }));
+  expect(colors.field).not.toBe(colors.other);
+  // Move to an object field; Left and Right fold it without moving.
+  for (let step = 0; step < 6; step++) {
+    const [path] = await current();
+    if (await row.locator(`.json-line[data-json-path='${path}'] > .json-toggle[aria-label]`).count()) break;
+    await page.keyboard.press("ArrowDown");
+  }
+  const [object] = await current();
+  const toggle = row.locator(`.json-line[data-json-path='${object}'] > .json-toggle[aria-label]`);
+  if ((await toggle.getAttribute("aria-label"))!.startsWith("Collapse")) {
+    await page.keyboard.press("ArrowLeft");
+    await expect(toggle).toHaveAttribute("aria-label", /^Expand/);
+  }
+  await page.keyboard.press("ArrowDown");
+  const [afterFolded] = await current();
+  expect(afterFolded!.startsWith(object + "/")).toBe(false);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(current).toEqual([object]);
+  await page.keyboard.press("ArrowRight");
+  await expect(toggle).toHaveAttribute("aria-label", /^Collapse/);
+  await expect.poll(current).toEqual([object]);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await current())[0]!.startsWith(object + "/")).toBe(true);
+  // Left on a leaf goes to its parent.
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(current).toEqual([object]);
+  // The context menu key opens the field's menu.
+  await page.keyboard.press("ContextMenu");
+  const fieldMenu = page.getByRole("menu", { name: `Field actions for ${object}` });
+  await expect(fieldMenu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(fieldMenu).toHaveCount(0);
+  // Up past the first field returns to the row; the key then opens the row menu.
+  for (let step = 0; step < 12 && (await current()).length; step++)
+    await page.keyboard.press("ArrowUp");
+  await expect.poll(current).toEqual([]);
+  await expect(row).not.toHaveAttribute("data-field-cursor", "true");
+  await page.locator(".viewer-scroll").focus();
+  await page.keyboard.press("ContextMenu");
+  await expect(page.getByRole("menuitem", { name: /Copy selected messages/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Left on the row folds it.
+  await page.keyboard.press("ArrowLeft");
+  await expect(row.locator(".hybrid-detail")).toHaveCount(0);
+});

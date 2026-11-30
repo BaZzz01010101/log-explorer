@@ -320,7 +320,6 @@ test("dark narrow settings categories stay inside the left pane with reachable e
     exact: true,
   });
   for (const category of [
-    "Connections",
     "Preferences",
     "Time ranges",
     "Highlights",

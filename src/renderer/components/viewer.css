@@ -821,6 +821,27 @@ body.resizing-columns * {
     var(--mantine-color-blue-5) 24%
   );
 }
+/* While a JSON field is current, its row keeps a lighter tint and the field
+   takes the selection color. */
+.virtual-event.event-selected[data-field-cursor="true"] {
+  --event-row-bg: color-mix(
+    in srgb,
+    var(--event-highlight-bg, var(--mantine-color-body)),
+    var(--mantine-color-blue-5) 10%
+  );
+  --event-detail-bg: color-mix(
+    in srgb,
+    var(--event-detail-base),
+    var(--mantine-color-blue-5) 10%
+  );
+}
+.virtual-event[data-field-cursor="true"] .json-line[data-json-current="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--event-highlight-bg, var(--mantine-color-body)),
+    var(--mantine-color-blue-5) 24%
+  );
+}
 /* Like pinned cells, below the current row's shadow. */
 .virtual-event > .log-table-row > .hybrid-gutter {
   z-index: 2;

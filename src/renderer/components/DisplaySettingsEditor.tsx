@@ -151,6 +151,7 @@ export function DisplaySettingsEditor({
   onChange,
   focusRule,
   focusKey,
+  onFocused,
 }: {
   value: Preferences;
   onChange(patch: Partial<Preferences>): void;
@@ -158,19 +159,22 @@ export function DisplaySettingsEditor({
   focusRule?: string | null;
   /** Changes on every request, so the same rule can be focused again. */
   focusKey?: number;
+  onFocused?(): void;
 }) {
   const formats = value.sourceNameFormats ?? {};
   const rules = value.messageRules ?? [];
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!focusRule) return;
     const frame = requestAnimationFrame(() => {
       const input = root.current?.querySelector<HTMLInputElement>(
         `[data-message-rule="${CSS.escape(focusRule)}"] input[data-field="path"]`,
       );
-      input?.scrollIntoView({ block: "nearest" });
-      input?.focus();
-      input?.select();
+      if (!input) return;
+      input.scrollIntoView({ block: "center" });
+      input.focus({ preventScroll: true });
+      input.select();
+      onFocused?.();
     });
     return () => cancelAnimationFrame(frame);
   }, [focusRule, focusKey, rules.some((rule) => rule.id === focusRule)]);
@@ -181,7 +185,7 @@ export function DisplaySettingsEditor({
       ),
     });
   return (
-    <div ref={root} className="settings-form-content settings-preferences-form">
+    <>
       <section
         className="settings-preference-section"
         aria-label="Source name formats"
@@ -206,6 +210,7 @@ export function DisplaySettingsEditor({
         </div>
       </section>
       <section
+        ref={root}
         className="settings-preference-section"
         aria-label="Message column rules"
       >
@@ -315,6 +320,6 @@ export function DisplaySettingsEditor({
           </div>
         </div>
       </section>
-    </div>
+    </>
   );
 }

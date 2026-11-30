@@ -353,6 +353,7 @@ export const workspaceSchema = z
         })
         .optional(),
       autoExpandFilterMatches: z.boolean().optional(),
+      hybridFieldNavigation: z.boolean().optional(),
       newColumnPosition: z
         .enum(["first", "before-message", "after-message", "last"])
         .optional(),

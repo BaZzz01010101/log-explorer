@@ -80,5 +80,6 @@ const api: ExplorerApi = {
   exportData: (content, extension) =>
     ipcRenderer.invoke("explorer:export", content, extension),
   copy: (text) => ipcRenderer.invoke("explorer:copy", text),
+  pasteText: () => ipcRenderer.invoke("explorer:paste-text"),
 };
 contextBridge.exposeInMainWorld("explorer", api);

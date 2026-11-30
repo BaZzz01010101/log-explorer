@@ -169,7 +169,6 @@ for (const theme of behaviorThemes) {
       "Highlights",
       "Preferences",
       "Shortcuts",
-      "Connections",
       "Time ranges",
     ]) {
       await settingsDialog().getByRole("tab", { name, exact: true }).click();
@@ -312,7 +311,8 @@ test("narrow Settings remains reachable after resize, zoom and keyboard adjustme
       );
     })
     .toBe(true);
-  await contained();
+  // The zoom can arrive after the poll.
+  await expect(contained).toPass({ timeout: 5000 });
   await settingsDialog()
     .getByRole("tab", { name: "Preferences", exact: true })
     .click();

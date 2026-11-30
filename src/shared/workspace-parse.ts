@@ -95,6 +95,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   timezone: "local",
   highlightText: "",
   autoExpandFilterMatches: true,
+  hybridFieldNavigation: true,
   newColumnPosition: "before-message",
   shortcuts: { ...DEFAULT_SHORTCUTS },
 };
@@ -558,6 +559,7 @@ export function parsePreferences(value: unknown): Preferences {
       }),
     ),
     autoExpandFilterMatches: raw.autoExpandFilterMatches !== false,
+    hybridFieldNavigation: raw.hybridFieldNavigation !== false,
     newColumnPosition:
       raw.newColumnPosition === "first" ||
       raw.newColumnPosition === "after-message" ||

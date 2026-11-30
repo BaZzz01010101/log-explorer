@@ -31,6 +31,7 @@ import {
   isGcpAuthorizationError,
 } from "../gcp-errors";
 import { useGcpSignIn } from "../useGcpSignIn";
+import { GcpSignInControls } from "./GcpSignInControls";
 import { shortcutMatches } from "../../shared/shortcuts";
 import { Tooltip } from "./AppTooltip";
 import { Menu } from "./AppMenu";
@@ -458,30 +459,27 @@ export function GcpExplorer({
         <div className="gcp-sign-in-panel">
           <Text fw={600}>Sign in to Google Cloud</Text>
           <Text size="sm" c="dimmed">Sign in to browse projects and logs with your Google Cloud CLI account.</Text>
-          <Group gap={6} justify="center">
-            <Button loading={authenticating} onClick={() => void signIn()}>
-              Sign in
-            </Button>
-            {authenticating && (
-              <Button variant="default" onClick={() => void gcpSignIn.cancel()}>
-                Cancel
+          <GcpSignInControls
+            signingIn={authenticating}
+            onSignIn={() => void signIn()}
+            onCancel={() => void gcpSignIn.cancel()}
+          />
+          <div className="gcp-sign-in-messages">
+            {signInError && (
+              <Text size="xs" c="red" role="alert">
+                {signInError}
+              </Text>
+            )}
+            {/Google Cloud CLI was not found/i.test(signInError) && (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                onClick={() => void window.explorer.gcpInstallCli()}
+              >
+                Install Google Cloud CLI
               </Button>
             )}
-          </Group>
-          {signInError && (
-            <Text size="xs" c="red" role="alert">
-              {signInError}
-            </Text>
-          )}
-          {/Google Cloud CLI was not found/i.test(signInError) && (
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              onClick={() => void window.explorer.gcpInstallCli()}
-            >
-              Install Google Cloud CLI
-            </Button>
-          )}
+          </div>
         </div>
       </aside>
     );

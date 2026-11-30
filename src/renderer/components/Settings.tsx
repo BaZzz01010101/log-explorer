@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActionIcon,
   Group,
   Modal,
-  Stack,
   Switch,
   Tabs,
   Text,
@@ -34,6 +33,42 @@ import "./settings.css";
 import { settingsResizeEdges, useSettingsWindow } from "./settings-window";
 import type { SettingsPreviewSnapshot } from "../settings-preview";
 
+function AwsSection({
+  focusKey,
+  onFocused,
+  children,
+}: {
+  /** Scrolls the section into view for every new value. */
+  focusKey?: number;
+  onFocused(): void;
+  children: ReactNode;
+}) {
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focusKey === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      root.current?.scrollIntoView({ block: "start" });
+      onFocused();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusKey]);
+  return (
+    <section
+      ref={root}
+      className="settings-preference-section"
+      aria-label="AWS profiles and regions"
+    >
+      <h3 className="settings-preference-heading">
+        <SettingLabel
+          label="AWS profiles and regions"
+          help="Choose the profiles and regions shown in Explorer. Removing an entry keeps its saved connection and open tabs."
+        />
+      </h3>
+      <div className="settings-preference-options">{children}</div>
+    </section>
+  );
+}
+
 export function Settings({
   opened,
   onClose,
@@ -58,12 +93,12 @@ export function Settings({
   onReturnToPane?(): void;
   requestedTab?: string | null;
   requestedTabKey?: number;
-  /** A Message column rule to focus on the Display page. */
+  /** The Message column rule to focus for the "display" request. */
   focusMessageRule?: string | null;
   previewSnapshot?: SettingsPreviewSnapshot | null;
 }) {
   const [profiles, setProfiles] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState<string | null>("connections");
+  const [activeTab, setActiveTab] = useState<string | null>("appearance");
   const [previewPointer, setPreviewPointer] = useState<number | null>(null);
   const settingsWindow = useSettingsWindow(opened && presentation === "modal");
   // Keep editor selections and drafts above the pane/modal remount boundary.
@@ -76,6 +111,13 @@ export function Settings({
     ),
   );
   const preferences = workspace.preferences;
+  // Each request scrolls to its section once, not whenever Settings reopens.
+  const handledRequest = useRef<number>(undefined);
+  const pendingRequest =
+    opened && handledRequest.current !== requestedTabKey ? requestedTab : null;
+  const requestHandled = () => {
+    handledRequest.current = requestedTabKey;
+  };
   // Let row editors and nested overlays consume Escape first. Mantine's modal
   // listener runs during window capture, before a picker can handle the key.
   useEffect(() => {
@@ -138,17 +180,14 @@ export function Settings({
   }, [opened, presentation]);
   useEffect(() => {
     const next =
-      requestedTab === "highlights-tree" ? "highlights" : requestedTab;
+      requestedTab === "highlights-tree"
+        ? "highlights"
+        : requestedTab === "connections" || requestedTab === "display"
+          ? "appearance"
+          : requestedTab;
     if (
       next &&
-      [
-        "connections",
-        "appearance",
-        "display",
-        "time-ranges",
-        "highlights",
-        "shortcuts",
-      ].includes(next)
+      ["appearance", "time-ranges", "highlights", "shortcuts"].includes(next)
     )
       setActiveTab(next);
   }, [requestedTab, requestedTabKey]);
@@ -168,93 +207,96 @@ export function Settings({
       onChange={setActiveTab}
     >
       <Tabs.List aria-label="Settings categories">
-        <Tabs.Tab value="connections">Connections</Tabs.Tab>
         <Tabs.Tab value="appearance">Preferences</Tabs.Tab>
-        <Tabs.Tab value="display">Display</Tabs.Tab>
         <Tabs.Tab value="time-ranges">Time ranges</Tabs.Tab>
         <Tabs.Tab value="highlights">Highlights</Tabs.Tab>
         <Tabs.Tab value="shortcuts">Shortcuts</Tabs.Tab>
       </Tabs.List>
-      <Tabs.Panel value="connections" pt="md" className="settings-form-page">
-        <Stack
-          gap="sm"
-          className="settings-form-content settings-connections-form"
-        >
-          {/* Fixtures exist only in development and verification builds. */}
-          {environment?.fixtures !== false && (
-            <Group gap="xl" className="settings-access-switches">
-              <Switch
-                aria-label="Offline fixtures"
-                label={
-                  <SettingLabel
-                    label="Offline fixtures"
-                    help="Show local sample log sources in Explorer. These sources do not connect to AWS."
-                  />
-                }
-                checked={workspace.connections.some(
-                  (connection) =>
-                    connection.mode === "offline" && connection.enabled !== false,
-                )}
-                onChange={(event) => {
-                  const enabled = event.currentTarget.checked;
-                  const hasFixtures = workspace.connections.some(
-                    (connection) => connection.mode === "offline",
-                  );
-                  dispatch({
-                    type: "connections/set",
-                    connections: hasFixtures
-                      ? workspace.connections.map((connection) =>
-                          connection.mode === "offline"
-                            ? { ...connection, enabled }
-                            : connection,
-                        )
-                      : [
-                          ...workspace.connections,
-                          {
-                            id: crypto.randomUUID(),
-                            name: "Offline fixtures",
-                            profile: "default",
-                            region: "eu-west-1",
-                            mode: "offline",
-                            enabled,
-                          },
-                        ],
-                  });
-                }}
-              />
-            </Group>
-          )}
-          <ProfileConnectionsEditor
-            uiState={connectionsEditorState}
-            onUiStateChange={setConnectionsEditorState}
-            connections={workspace.connections}
-            preferences={preferences}
-            knownProfiles={profiles}
-            discoveryEnabled={environment?.awsEnabled ?? false}
-            onConnections={(connections) =>
-              dispatch({ type: "connections/set", connections })
-            }
-            onVisibility={(profileVisibility) =>
-              dispatch({
-                type: "preferences/update",
-                patch: { profileVisibility },
-              })
-            }
-          />
-        </Stack>
-      </Tabs.Panel>
       <Tabs.Panel value="appearance" pt="md" className="settings-form-page">
         <PreferencesEditor
           value={preferences}
           onChange={(patch) => dispatch({ type: "preferences/update", patch })}
-        />
-      </Tabs.Panel>
-      <Tabs.Panel value="display" pt="md" className="settings-form-page">
-        <DisplaySettingsEditor
-          value={preferences}
-          focusRule={focusMessageRule}
-          focusKey={requestedTabKey}
-          onChange={(patch) => dispatch({ type: "preferences/update", patch })}
+          display={
+            <DisplaySettingsEditor
+              value={preferences}
+              focusRule={pendingRequest === "display" ? focusMessageRule : null}
+              focusKey={requestedTabKey}
+              onFocused={requestHandled}
+              onChange={(patch) =>
+                dispatch({ type: "preferences/update", patch })
+              }
+            />
+          }
+          connections={
+            <AwsSection
+              focusKey={
+                pendingRequest === "connections" ? requestedTabKey : undefined
+              }
+              onFocused={requestHandled}
+            >
+              {/* Fixtures exist only in development and verification builds. */}
+              {environment?.fixtures !== false && (
+                <div className="settings-preference-option settings-access-switches">
+                  <Switch
+                    aria-label="Offline fixtures"
+                    label={
+                      <SettingLabel
+                        label="Offline fixtures"
+                        help="Show local sample log sources in Explorer. These sources do not connect to AWS."
+                      />
+                    }
+                    checked={workspace.connections.some(
+                      (connection) =>
+                        connection.mode === "offline" && connection.enabled !== false,
+                    )}
+                    onChange={(event) => {
+                      const enabled = event.currentTarget.checked;
+                      const hasFixtures = workspace.connections.some(
+                        (connection) => connection.mode === "offline",
+                      );
+                      dispatch({
+                        type: "connections/set",
+                        connections: hasFixtures
+                          ? workspace.connections.map((connection) =>
+                              connection.mode === "offline"
+                                ? { ...connection, enabled }
+                                : connection,
+                            )
+                          : [
+                              ...workspace.connections,
+                              {
+                                id: crypto.randomUUID(),
+                                name: "Offline fixtures",
+                                profile: "default",
+                                region: "eu-west-1",
+                                mode: "offline",
+                                enabled,
+                              },
+                            ],
+                      });
+                    }}
+                  />
+                </div>
+              )}
+              <ProfileConnectionsEditor
+                uiState={connectionsEditorState}
+                onUiStateChange={setConnectionsEditorState}
+                connections={workspace.connections}
+                preferences={preferences}
+                knownProfiles={profiles}
+                discoveryEnabled={environment?.awsEnabled ?? false}
+                onConnections={(connections) =>
+                  dispatch({ type: "connections/set", connections })
+                }
+                onVisibility={(profileVisibility) =>
+                  dispatch({
+                    type: "preferences/update",
+                    patch: { profileVisibility },
+                  })
+                }
+              />
+            </AwsSection>
+          }
         />
       </Tabs.Panel>
       <Tabs.Panel value="time-ranges" pt="md">

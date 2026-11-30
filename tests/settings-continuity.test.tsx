@@ -30,7 +30,8 @@ vi.mock("../src/renderer/components/AppTooltip", () => ({
   Tooltip: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../src/renderer/components/PreferencesEditor", () => ({
-  PreferencesEditor: () => null,
+  PreferencesEditor: ({ connections }: { connections: ReactNode }) =>
+    connections,
 }));
 vi.mock("../src/renderer/components/DisplaySettingsEditor", () => ({
   DisplaySettingsEditor: () => null,

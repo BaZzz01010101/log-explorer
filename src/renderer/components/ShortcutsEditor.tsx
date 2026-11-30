@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { ActionIcon, TextInput } from "@mantine/core";
+import { IconSearch, IconX } from "@tabler/icons-react";
 import {
   DEFAULT_SHORTCUTS,
   SHORTCUT_DEFINITIONS,
@@ -11,6 +13,7 @@ import {
   shortcutFromKeyboardEvent,
   shortcutKeys,
 } from "../../shared/shortcuts";
+import { clearEditControl } from "../scoped-edit-history";
 import "./shortcuts-editor.css";
 
 function KeyBadges({ shortcut }: { shortcut: string }) {
@@ -114,6 +117,7 @@ export function ShortcutsEditor({
       .toLocaleLowerCase()
       .includes(filter),
   );
+  const scopes = [...new Set(commands.map((item) => item.scope))];
   const draftError =
     recording && draft ? validateShortcut(recording, draft, shortcuts) : null;
   const conflicts =
@@ -159,9 +163,31 @@ export function ShortcutsEditor({
       }}
     >
       <div className="shortcut-editor-toolbar">
-        <input
+        <TextInput
           type="search"
+          className="shortcut-editor-search"
           aria-label="Search commands"
+          leftSection={<IconSearch size={14} />}
+          rightSection={
+            search && !recording ? (
+              <ActionIcon
+                size={22}
+                variant="subtle"
+                aria-label="Clear command search"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  clearEditControl(
+                    event.currentTarget
+                      .closest(".mantine-Input-wrapper")
+                      ?.querySelector<HTMLInputElement>("input") ?? null,
+                  );
+                  setSearch("");
+                }}
+              >
+                <IconX size={13} />
+              </ActionIcon>
+            ) : null
+          }
           placeholder="Search commands"
           value={search}
           disabled={!!recording}
@@ -212,175 +238,190 @@ export function ShortcutsEditor({
           </button>
         </div>
       ) : null}
-      <ul className="shortcut-editor-list" aria-label="Keyboard shortcuts">
-        {commands.map((item) => {
-          const value = shortcuts[item.id] ?? item.defaultShortcut;
-          const active = recording === item.id;
-          const error = active
-            ? draftError
-            : notice?.id === item.id
-              ? notice.text
-              : null;
-          const currentError =
-            !active && value
-              ? validateShortcut(item.id, value, shortcuts)
-              : null;
-          return (
-            <li
-              className={`shortcut-editor-row${active ? " recording" : ""}`}
-              key={item.id}
-              data-shortcut-action={item.id}
-            >
-              <div className="shortcut-editor-command">
-                <span>{item.label}</span>
-                <small>{SHORTCUT_SCOPE_LABELS[item.scope]}</small>
-              </div>
-              <div className="shortcut-editor-controls">
-                <button
-                  type="button"
-                  className="shortcut-editor-binding"
-                  aria-label={`Edit shortcut for ${item.label}`}
-                  aria-description={
-                    active && !draft
-                      ? "Press a shortcut"
-                      : shortcutKeys(active ? draft! : value).join(" + ") ||
-                        "Disabled"
-                  }
-                  aria-pressed={active && capturing}
-                  disabled={!!recording && !active}
-                  ref={(element) => {
-                    recordButtons.current[item.id] = element;
-                  }}
-                  onClick={() => {
-                    setRecording(item.id);
-                    setCapturing(true);
-                    captured.current = false;
-                    capturedKey.current = null;
-                    setDraft(null);
-                    setNotice(null);
-                    setConfirmReset(false);
-                  }}
-                >
-                  {active && !draft ? (
-                    <span>Press shortcut…</span>
-                  ) : (
-                    <KeyBadges shortcut={active ? draft! : value} />
-                  )}
-                  <span className="shortcut-editor-record-label">
-                    {active
-                      ? capturing
-                        ? "Recording"
-                        : "Record again"
-                      : value
-                        ? "Change"
-                        : "Record"}
-                  </span>
-                </button>
-                {!active ? (
-                  <>
-                    <button
-                      type="button"
-                      className="shortcut-editor-button"
-                      aria-label={`Clear shortcut for ${item.label}`}
-                      disabled={!value || !!recording}
-                      onClick={() => {
-                        onChange({ ...shortcuts, [item.id]: "" });
-                        setNotice(null);
-                      }}
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      className="shortcut-editor-button"
-                      aria-label={`Reset shortcut for ${item.label}`}
-                      disabled={
-                        normalizeShortcut(value) === item.defaultShortcut ||
-                        !!recording
-                      }
-                      onClick={() => {
-                        const error = validateShortcut(
-                          item.id,
-                          item.defaultShortcut,
-                          shortcuts,
-                        );
-                        if (error) {
-                          setNotice({
-                            id: item.id,
-                            text: `${error} Change or clear that command first, or reset all shortcuts.`,
-                          });
-                          return;
-                        }
-                        onChange({
-                          ...shortcuts,
-                          [item.id]: item.defaultShortcut,
-                        });
-                        setNotice(null);
-                      }}
-                    >
-                      Reset
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="shortcut-editor-button primary"
-                      aria-label={`Save shortcut for ${item.label}`}
-                      disabled={!draft || !!draftError}
-                      onClick={() => save()}
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      className="shortcut-editor-button"
-                      aria-label={`Cancel shortcut for ${item.label}`}
-                      onClick={() => cancel()}
-                    >
-                      Cancel
-                    </button>
-                  </>
-                )}
-              </div>
-              {active ? (
-                <div className="shortcut-editor-hint" role="status">
-                  {capturing
-                    ? draft
-                      ? "Release all keys to finish recording, then Save. Escape cancels."
-                      : "Press a key combination. Escape cancels; Tab is recorded as a key."
-                    : "Choose Save, Record again or Cancel. Escape cancels."}
-                </div>
-              ) : null}
-              {error ? (
-                <div className="shortcut-editor-error" role="alert">
-                  {error}
-                </div>
-              ) : currentError ? (
-                <div className="shortcut-editor-error" role="status">
-                  {currentError} Change or clear this shortcut.
-                </div>
-              ) : null}
-              {active && canReplace ? (
-                <div className="shortcut-editor-resolution">
-                  <span>
-                    Using this shortcut will disable{" "}
-                    {conflicts.map((conflict) => conflict.label).join(", ")}.
-                  </span>
-                  <button
-                    type="button"
-                    className="shortcut-editor-button"
-                    aria-label={`Replace conflicting shortcuts for ${item.label}`}
-                    onClick={() => save(true)}
+      {scopes.map((scope) => (
+        <section className="settings-preference-section" key={scope}>
+          <h3 className="settings-preference-heading">
+            {SHORTCUT_SCOPE_LABELS[scope]}
+          </h3>
+          <ul
+            className="settings-preference-options shortcut-editor-list"
+            aria-label={`${SHORTCUT_SCOPE_LABELS[scope]} shortcuts`}
+          >
+            {commands
+              .filter((item) => item.scope === scope)
+              .map((item) => {
+                const value = shortcuts[item.id] ?? item.defaultShortcut;
+                const active = recording === item.id;
+                const error = active
+                  ? draftError
+                  : notice?.id === item.id
+                    ? notice.text
+                    : null;
+                const currentError =
+                  !active && value
+                    ? validateShortcut(item.id, value, shortcuts)
+                    : null;
+                return (
+                  <li
+                    className={`settings-preference-option shortcut-editor-row${active ? " recording" : ""}`}
+                    key={item.id}
+                    data-shortcut-action={item.id}
                   >
-                    Use shortcut and clear conflicts
-                  </button>
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+                    <span className="shortcut-editor-command">
+                      {item.label}
+                    </span>
+                    <div className="shortcut-editor-controls">
+                      <button
+                        type="button"
+                        className="shortcut-editor-binding"
+                        aria-label={`Edit shortcut for ${item.label}`}
+                        aria-description={
+                          active && !draft
+                            ? "Press a shortcut"
+                            : shortcutKeys(active ? draft! : value).join(
+                                " + ",
+                              ) || "Disabled"
+                        }
+                        aria-pressed={active && capturing}
+                        disabled={!!recording && !active}
+                        ref={(element) => {
+                          recordButtons.current[item.id] = element;
+                        }}
+                        onClick={() => {
+                          setRecording(item.id);
+                          setCapturing(true);
+                          captured.current = false;
+                          capturedKey.current = null;
+                          setDraft(null);
+                          setNotice(null);
+                          setConfirmReset(false);
+                        }}
+                      >
+                        {active && !draft ? (
+                          <span>Press shortcut…</span>
+                        ) : (
+                          <KeyBadges shortcut={active ? draft! : value} />
+                        )}
+                        <span className="shortcut-editor-record-label">
+                          {active
+                            ? capturing
+                              ? "Recording"
+                              : "Record again"
+                            : value
+                              ? "Change"
+                              : "Record"}
+                        </span>
+                      </button>
+                      {!active ? (
+                        <>
+                          <button
+                            type="button"
+                            className="shortcut-editor-button"
+                            aria-label={`Clear shortcut for ${item.label}`}
+                            disabled={!value || !!recording}
+                            onClick={() => {
+                              onChange({ ...shortcuts, [item.id]: "" });
+                              setNotice(null);
+                            }}
+                          >
+                            Clear
+                          </button>
+                          <button
+                            type="button"
+                            className="shortcut-editor-button"
+                            aria-label={`Reset shortcut for ${item.label}`}
+                            disabled={
+                              normalizeShortcut(value) ===
+                                item.defaultShortcut || !!recording
+                            }
+                            onClick={() => {
+                              const error = validateShortcut(
+                                item.id,
+                                item.defaultShortcut,
+                                shortcuts,
+                              );
+                              if (error) {
+                                setNotice({
+                                  id: item.id,
+                                  text: `${error} Change or clear that command first, or reset all shortcuts.`,
+                                });
+                                return;
+                              }
+                              onChange({
+                                ...shortcuts,
+                                [item.id]: item.defaultShortcut,
+                              });
+                              setNotice(null);
+                            }}
+                          >
+                            Reset
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="shortcut-editor-button primary"
+                            aria-label={`Save shortcut for ${item.label}`}
+                            disabled={!draft || !!draftError}
+                            onClick={() => save()}
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            className="shortcut-editor-button"
+                            aria-label={`Cancel shortcut for ${item.label}`}
+                            onClick={() => cancel()}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {active ? (
+                      <div className="shortcut-editor-hint" role="status">
+                        {capturing
+                          ? draft
+                            ? "Release all keys to finish recording, then Save. Escape cancels."
+                            : "Press a key combination. Escape cancels; Tab is recorded as a key."
+                          : "Choose Save, Record again or Cancel. Escape cancels."}
+                      </div>
+                    ) : null}
+                    {error ? (
+                      <div className="shortcut-editor-error" role="alert">
+                        {error}
+                      </div>
+                    ) : currentError ? (
+                      <div className="shortcut-editor-error" role="status">
+                        {currentError} Change or clear this shortcut.
+                      </div>
+                    ) : null}
+                    {active && canReplace ? (
+                      <div className="shortcut-editor-resolution">
+                        <span>
+                          Using this shortcut will disable{" "}
+                          {conflicts
+                            .map((conflict) => conflict.label)
+                            .join(", ")}
+                          .
+                        </span>
+                        <button
+                          type="button"
+                          className="shortcut-editor-button"
+                          aria-label={`Replace conflicting shortcuts for ${item.label}`}
+                          onClick={() => save(true)}
+                        >
+                          Use shortcut and clear conflicts
+                        </button>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+          </ul>
+        </section>
+      ))}
       {!commands.length ? (
         <p className="shortcut-editor-empty">No matching commands.</p>
       ) : null}

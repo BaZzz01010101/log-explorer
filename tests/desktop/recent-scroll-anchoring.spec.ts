@@ -116,7 +116,12 @@ for (const wrap of [false, true])
         }
       };
       await grid.focus();
-      // Home.
+      // The first Home only moves to the first loaded row; Home there loads.
+      await page.keyboard.press("Home");
+      await expect.poll(async () => (await snapshot(grid, "")).current).toBe(fixture(440));
+      await page.waitForTimeout(800);
+      expect((await snapshot(grid, "")).indicatorTop).toBeNull();
+      expect((await snapshot(grid, "")).rows).toBe(100);
       await pageFromTop(() => page.keyboard.press("Home"), 440);
       // Scrolling near the top, but not to the very top, does not load.
       await grid.evaluate((element) => { element.scrollTop = 40; });
@@ -145,6 +150,33 @@ for (const wrap of [false, true])
         await page.keyboard.press("PageUp");
         await page.keyboard.press("PageUp");
       }, 140);
+      if (wrap) return;
+
+      // Live keeps loading earlier Recent pages, then Recent continues after Stop.
+      const status = page.locator(".query-status");
+      const rows = async () => (await snapshot(grid, "")).rows;
+      await page.getByTestId("run-query").click();
+      await expect.poll(rows, { timeout: 10000 }).toBe(100);
+      await expect(status).toHaveAttribute("data-query-state", "complete");
+      await page.getByRole("button", { name: "Live", exact: true }).click();
+      await expect(status).toHaveAttribute("data-live-state", "streaming");
+      await grid.focus();
+      for (let pageNumber = 1; pageNumber <= 2; pageNumber++) {
+        const before = await rows();
+        await page.keyboard.press("Home");
+        await page.keyboard.press("Home");
+        await expect.poll(async () => (await snapshot(grid, "")).indicatorTop).not.toBeNull();
+        await expect.poll(rows, { timeout: 10000 }).toBeGreaterThanOrEqual(before + 100);
+        await expect.poll(async () => (await snapshot(grid, "")).indicatorTop).toBeNull();
+        await expect(status).toHaveAttribute("data-live-state", "streaming");
+      }
+      await page.getByRole("button", { name: "Stop Live", exact: true }).click();
+      await expect(status).not.toHaveAttribute("data-live-state", "streaming");
+      const stopped = await rows();
+      await grid.focus();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Home");
+      await expect.poll(rows, { timeout: 10000 }).toBe(Math.min(stopped + 100, 400));
     } finally {
       await app.close();
       if (!resolve(directory).startsWith(root + sep + "case-")) throw new Error("Unsafe test cleanup path");

@@ -95,9 +95,15 @@ function NumericPreference({
 export function PreferencesEditor({
   value,
   onChange,
+  display,
+  connections,
 }: {
   value: Preferences;
   onChange(patch: Partial<Preferences>): void;
+  /** Sections shown after Log display. */
+  display?: ReactNode;
+  /** Sections shown last. */
+  connections?: ReactNode;
 }) {
   return (
     <div className="settings-form-content settings-preferences-form">
@@ -240,7 +246,23 @@ export function PreferencesEditor({
             }
           />
         </PreferenceOption>
+        <PreferenceOption>
+          <Switch
+            aria-label="Navigate JSON fields with arrow keys in Hybrid view"
+            label={
+              <SettingLabel
+                label="Navigate JSON fields with arrow keys in Hybrid view"
+                help="Up and Down move through the fields of an unfolded row. Right and Left unfold and fold the current field."
+              />
+            }
+            checked={value.hybridFieldNavigation !== false}
+            onChange={(event) =>
+              onChange({ hybridFieldNavigation: event.currentTarget.checked })
+            }
+          />
+        </PreferenceOption>
       </PreferenceSection>
+      {display}
       <PreferenceSection title="Live" label="Live preferences">
         <PreferenceOption>
           <NumericPreference
@@ -282,6 +304,7 @@ export function PreferencesEditor({
           />
         </PreferenceOption>
       </PreferenceSection>
+      {connections}
     </div>
   );
 }

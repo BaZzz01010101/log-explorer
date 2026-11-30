@@ -13,7 +13,7 @@ import type { Workspace } from "../../shared/contracts";
 import type { WindowAction } from "../../shared/window-chrome";
 import { createTab, type WorkspaceAction } from "../../shared/workspace";
 import { Menu } from "./AppMenu";
-import { shortcutKeys } from "../../shared/shortcuts";
+import { MenuShortcut } from "./MenuShortcut";
 import appIcon from "../../../build/icon.svg";
 
 export function ApplicationMenu({
@@ -33,25 +33,12 @@ export function ApplicationMenu({
     void window.explorer.windowAction(action);
   };
   const dark = workspace.preferences.theme === "dark";
-  const hint = (action: string, fixed?: string) => {
-    const keys = shortcutKeys(
-      fixed ?? workspace.preferences.shortcuts[action] ?? "",
-    );
-    return (
-      <span className="application-menu-shortcut" aria-hidden="true">
-        {keys.length
-          ? keys.map((key, index) => (
-              <span className="application-menu-key-part" key={index}>
-                {index > 0 && (
-                  <span className="application-menu-key-separator">+</span>
-                )}
-                <kbd>{key}</kbd>
-              </span>
-            ))
-          : "Unassigned"}
-      </span>
-    );
-  };
+  const hint = (action: string, fixed?: string) => (
+    <MenuShortcut
+      shortcut={fixed ?? workspace.preferences.shortcuts[action]}
+      empty="Unassigned"
+    />
+  );
   return (
     <Menu position="right-start" width={320} offset={6}>
       <Menu.Target>

@@ -32,7 +32,15 @@ export interface TabRuntime {
   incomplete?: boolean;
   evicted: number;
   request?: QueryRequest;
-  recentHistory?: { request: QueryRequest; cursor: string; evicted: number };
+  recentHistory?: {
+    request: QueryRequest;
+    cursor: string;
+    evicted: number;
+    /** An earlier page is loading during Live. */
+    loading?: boolean;
+  };
+  /** Live has loaded every earlier Recent page. */
+  olderDone?: boolean;
 }
 
 export const emptyRuntime = (): TabRuntime => ({
@@ -52,6 +60,46 @@ export function missedFrom(
     runtime.missedSince ?? Infinity,
     Math.max(runtime.liveSince, receiving - LIVE_OVERLAP_MS),
   );
+}
+
+/** A Live view's runtime after an update of its earlier-page request. */
+export function withOlderPage(
+  prior: TabRuntime,
+  update: QueryUpdate,
+  request: QueryRequest,
+  maxEvents: number,
+): TabRuntime {
+  const merged = update.events?.length
+    ? mergeEvents(prior.events, update.events, maxEvents)
+    : { events: prior.events, evicted: 0 };
+  const evicted = prior.evicted + merged.evicted;
+  const history = prior.recentHistory ?? {
+    request,
+    cursor: "",
+    evicted: prior.evicted,
+  };
+  return {
+    ...prior,
+    events: merged.events,
+    evicted,
+    ...(update.state === "complete"
+      ? update.cursor
+        ? {
+            recentHistory: {
+              request,
+              cursor: update.cursor,
+              evicted,
+            },
+          }
+        : { recentHistory: undefined, olderDone: true }
+      : {
+          recentHistory: {
+            ...history,
+            evicted,
+            loading: update.state === "queued" || update.state === "running",
+          },
+        }),
+  };
 }
 
 /** A view's runtime after an update of the job that owns it. */

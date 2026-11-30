@@ -46,6 +46,7 @@ import {
 import { Tooltip } from "./AppTooltip";
 import { UpdateButton } from "./UpdateButton";
 import { Menu } from "./AppMenu";
+import { MenuShortcut } from "./MenuShortcut";
 import {
   IconChevronDown,
   IconChevronLeft,
@@ -482,6 +483,13 @@ function SortableTab({
           <Menu.Item
             color="red"
             leftSection={<IconX size={14} />}
+            rightSection={
+              active ? (
+                <MenuShortcut
+                  shortcut={workspace.preferences.shortcuts.closeTab}
+                />
+              ) : undefined
+            }
             onClick={() =>
               dispatch({ type: "tab/close", tabId: tab.id, allowPinned: true })
             }
@@ -1585,6 +1593,11 @@ export function WorkspaceTabs({ workspace, dispatch, runtimes }: Props) {
               <Menu.Item
                 className="closed-tab-reopen"
                 leftSection={<IconRestore size={14} />}
+                rightSection={
+                  <MenuShortcut
+                    shortcut={workspace.preferences.shortcuts.reopenTab}
+                  />
+                }
                 disabled={!recentHistory.length}
                 onClick={() => dispatch({ type: "tab/reopen" })}
               >

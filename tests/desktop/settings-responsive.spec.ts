@@ -151,7 +151,6 @@ test.afterEach(async () => {
 });
 
 const categoryNames = [
-  "Connections",
   "Preferences",
   "Time ranges",
   "Highlights",

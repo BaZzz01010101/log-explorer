@@ -269,14 +269,26 @@ for (const theme of behaviorThemes)
       );
       // A sign-in stuck in the browser can be cancelled without an error,
       // then started again.
+      // The button keeps its place and ignores clicks just after a switch.
+      const signInBox = async () => {
+        const box = (await explorer.locator(".gcp-sign-in-button").boundingBox())!;
+        return [box.x, box.y, box.width, box.height].map(Math.round);
+      };
+      const initialBox = await signInBox();
       for (let attempt = 0; attempt < 2; attempt++) {
+        await page.waitForTimeout(550);
         await explorer.getByRole("button", { name: "Sign in" }).click();
+        await expect(explorer.getByRole("status")).toHaveText("Continue in your browser");
+        expect(await signInBox()).toEqual(initialBox);
+        await page.waitForTimeout(550);
         await explorer.getByRole("button", { name: "Cancel" }).click();
         await expect(
           explorer.getByRole("button", { name: "Cancel" }),
         ).toHaveCount(0);
         await expect(explorer.getByRole("alert")).toHaveCount(0);
+        expect(await signInBox()).toEqual(initialBox);
       }
+      await page.waitForTimeout(550);
       await explorer.getByRole("button", { name: "Sign in" }).click();
       await expect(
         explorer.getByLabel("Google Cloud configuration"),

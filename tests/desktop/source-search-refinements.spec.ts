@@ -328,7 +328,8 @@ for (const theme of ["light", "dark"]) {
       await expect(
         first.getByRole("region", { name: "Expanded event content" }),
       ).toBeVisible();
-      await grid.press("ArrowDown");
+      // Down would enter the unfolded JSON fields; select the next row instead.
+      await second.locator(".inspect-cell").first().click();
       await grid.press("ArrowRight");
       await expect(
         second.getByRole("region", { name: "Expanded event content" }),

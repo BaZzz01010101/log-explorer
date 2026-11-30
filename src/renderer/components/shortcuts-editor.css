@@ -6,7 +6,7 @@
   container-name: shortcut-settings;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 24px;
   min-width: 0;
   color: var(--mantine-color-text);
 }
@@ -20,20 +20,20 @@
   align-items: center;
   gap: 8px;
 }
-.shortcut-editor-toolbar input {
+.shortcut-editor-toolbar {
+  align-items: stretch;
+}
+.shortcut-editor-search {
   flex: 1;
   min-width: 0;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-body);
-  color: var(--mantine-color-text);
-  font: inherit;
+}
+.shortcut-editor-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.shortcut-editor-toolbar:has(+ .shortcut-editor-confirm) {
+  margin-bottom: -12px;
 }
 .shortcut-editor-list {
-  display: flex;
-  flex-direction: column;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -44,16 +44,11 @@
   align-items: center;
   column-gap: 12px;
   row-gap: 6px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--mantine-color-default-border);
 }
 .shortcut-editor-command {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--mantine-font-size-sm);
+  font-size: 13px;
+  font-weight: 500;
 }
-.shortcut-editor-command small,
 .shortcut-editor-disabled,
 .shortcut-editor-record-label,
 .shortcut-editor-hint,
@@ -81,13 +76,8 @@
 .shortcut-editor-button:hover {
   background: var(--mantine-color-default-hover);
 }
-.shortcut-editor input:focus-visible,
-.shortcut-editor button:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
-  outline-offset: 2px;
-}
-.shortcut-editor button:disabled,
-.shortcut-editor input:disabled {
+.shortcut-editor-button:disabled,
+.shortcut-editor-binding:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -106,7 +96,11 @@
   border: 1px solid var(--mantine-color-default-border);
   border-bottom-width: 2px;
   border-radius: 4px;
-  background: var(--mantine-color-body);
+  background: color-mix(
+    in srgb,
+    var(--mantine-color-text) 6%,
+    var(--mantine-color-default)
+  );
   font: inherit;
   line-height: 18px;
   text-align: center;

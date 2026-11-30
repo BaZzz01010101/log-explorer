@@ -20,9 +20,7 @@ import {
 // configuration or allow this regression suite to display a native window.
 const temporaryRoot = resolve(".tmp/desktop-settings-simplification");
 const categories = [
-  "Connections",
   "Preferences",
-  "Display",
   "Time ranges",
   "Highlights",
   "Shortcuts",
@@ -501,7 +499,9 @@ for (const theme of behaviorThemes)
         root.getByRole("tab", { name: "Highlights tree", exact: true }),
       ).toHaveCount(0);
       await expect(page.locator(".app-footer")).toHaveCount(0);
-      const connections = await choose(presentation, "Connections");
+      const connections = (
+        await choose(presentation, "Preferences")
+      ).getByRole("region", { name: "AWS profiles and regions", exact: true });
       const switches = connections.locator(".settings-access-switches");
       await expect(switches.getByRole("switch")).toHaveCount(1);
       const fixtures = switches.getByRole("switch", {
@@ -520,8 +520,8 @@ for (const theme of behaviorThemes)
           { timeout: 10000 },
         )
         .toBe(true);
+      await choose(presentation, "Shortcuts");
       await choose(presentation, "Preferences");
-      await choose(presentation, "Connections");
       await expect(fixtures).not.toBeChecked();
       await fixtures.check();
       await expect
@@ -547,8 +547,11 @@ for (const theme of behaviorThemes)
         "Appearance",
         "Tabs and history",
         "Log display",
+        "Source names",
+        "Message column",
         "Live",
         "Data limits",
+        "AWS profiles and regions",
       ]);
       await expect(
         preferences.getByRole("textbox", {
@@ -599,7 +602,7 @@ for (const theme of behaviorThemes)
       await openSettings(presentation);
       if (presentation === "pane") await resizeSettings(presentation, 280, 620);
       else await resizeSettings(presentation, 560, 500);
-      const panel = await choose(presentation, "Connections");
+      const panel = await choose(presentation, "Preferences");
       const addProfile = panel.getByRole("button", {
         name: "Add profile",
         exact: true,
@@ -628,7 +631,9 @@ for (const theme of behaviorThemes)
       await profiles.press("Enter");
       await expect(profiles).toBeVisible();
       await expect(addProfile).toBeEnabled();
-      await panel.getByText("Profiles and regions", { exact: true }).click();
+      await panel
+        .getByText("AWS profiles and regions", { exact: true })
+        .click();
       await expect(profiles).toHaveCount(0);
       await addProfile.click();
       await expect(profiles).toHaveValue("");
@@ -708,9 +713,28 @@ for (const theme of behaviorThemes)
       await betaRegions.press("Escape");
       await expect(addBetaRegion).toBeFocused();
       await expect(settings(presentation)).toBeVisible();
-      await panel
-        .getByRole("button", { name: "Remove profile alpha", exact: true })
-        .click();
+      // The bins show only for the hovered row.
+      const removeAlpha = panel.getByRole("button", {
+        name: "Remove profile alpha",
+        exact: true,
+      });
+      const removeRegion = panel.getByRole("button", {
+        name: "Remove alpha region eu-west-1",
+        exact: true,
+      });
+      const opacities = () =>
+        Promise.all(
+          [removeAlpha, removeRegion].map((bin) =>
+            bin.evaluate((element) => getComputedStyle(element).opacity),
+          ),
+        );
+      await addProfile.hover();
+      expect(await opacities()).toEqual(["0", "0"]);
+      await panel.locator('[data-profile="alpha"] .configured-region').hover();
+      expect(await opacities()).toEqual(["0", "1"]);
+      await removeAlpha.hover();
+      expect(await opacities()).toEqual(["1", "0"]);
+      await removeAlpha.click();
       await expect(panel.locator('[data-profile="alpha"]')).toHaveCount(0);
       await expect
         .poll(
@@ -755,11 +779,11 @@ for (const theme of behaviorThemes)
     test(`${theme} ${presentation} Preferences separates sections and option rows in one vertical flow`, async () => {
       await openSettings(presentation);
       const panel = await choose(presentation, "Preferences");
-      const sections = panel.locator(".settings-preference-section");
-      await expect(sections).toHaveCount(5);
-      await expect(panel.locator(".settings-preference-option")).toHaveCount(
-        13,
-      );
+      const sections = panel
+        .locator(".settings-preference-section")
+        .filter({ has: page.locator(".mantine-InputWrapper-label") });
+      await expect(panel.locator(".settings-preference-section")).toHaveCount(8);
+      await expect(sections).toHaveCount(6);
       for (const width of presentation === "pane" ? [280, 560] : [560, 1000]) {
         await resizeSettings(presentation, width, width === 280 ? 650 : 950);
         await expectContained(

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { Alert, Button, Group, Text } from "@mantine/core";
+import { Alert, Text } from "@mantine/core";
 import { GCP_SIGNED_IN_EVENT } from "../gcp-errors";
 import { useGcpSignIn } from "../useGcpSignIn";
+import { GcpSignInControls } from "./GcpSignInControls";
 
 /**
  * Replaces a failed view's Retry when Google Cloud authorization expired.
@@ -30,24 +31,12 @@ export function GcpSignInAlert({
         {live ? "Live streaming resumes" : "The query runs again"} automatically
         after you sign in.
       </Text>
-      <Group gap={6} mt="xs">
-        <Button
-          size="compact-xs"
-          loading={signingIn}
-          onClick={() => void signIn()}
-        >
-          Sign in
-        </Button>
-        {signingIn && (
-          <Button
-            size="compact-xs"
-            variant="default"
-            onClick={() => void cancel()}
-          >
-            Cancel
-          </Button>
-        )}
-      </Group>
+      <GcpSignInControls
+        compact
+        signingIn={signingIn}
+        onSignIn={() => void signIn()}
+        onCancel={() => void cancel()}
+      />
       {error && (
         <Text size="xs" c="red" mt={4} role="alert">
           {error}

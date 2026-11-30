@@ -246,6 +246,8 @@ for (const theme of behaviorThemes)
         (await row.getAttribute("data-event-id"))!,
       );
       await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      // Hybrid double click unfolds the row; Left folds it so Down moves rows.
+      if (mode === "Hybrid") await page.locator(".viewer-scroll").press("ArrowLeft");
       await page.locator(".viewer-scroll").press("ArrowDown");
       await expect(page.locator(".virtual-event").nth(2)).toHaveAttribute(
         "data-current",

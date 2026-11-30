@@ -1,4 +1,4 @@
-type EditControl = HTMLInputElement | HTMLTextAreaElement;
+export type EditControl = HTMLInputElement | HTMLTextAreaElement;
 interface Snapshot {
   value: string;
   start: number | null;
@@ -16,7 +16,8 @@ const MAX_ENTRIES = 100;
 const MAX_CHARACTERS = 1_000_000;
 const MAX_KEYED_HISTORIES = 100;
 
-function editControl(target: EventTarget | null): EditControl | null {
+/** A text field that keeps its own undo history. */
+export function editControl(target: EventTarget | null): EditControl | null {
   const element = target as EditControl | null;
   if (element?.tagName === "TEXTAREA") return element;
   if (element?.tagName !== "INPUT") return null;
@@ -77,6 +78,21 @@ export function clearEditControl(control: EditControl | null): boolean {
     }),
   );
   return true;
+}
+
+let installed: {
+  state(control: EditControl): { undo: boolean; redo: boolean };
+  replay(control: EditControl, redo: boolean): void;
+} | null = null;
+
+/** Whether the field's own history has an edit to undo and to redo. */
+export function editHistoryState(control: EditControl) {
+  return installed?.state(control) ?? { undo: false, redo: false };
+}
+
+/** Undoes or redoes the field's last edit, as Ctrl+Z and Ctrl+Y do. */
+export function replayEdit(control: EditControl, redo: boolean) {
+  installed?.replay(control, redo);
 }
 
 /** Keep undo scoped to each control, or an opt-in data-edit-history-key across remounts. */
@@ -259,7 +275,20 @@ export function installScopedEditHistory(doc: Document): () => void {
   ];
   for (const [type, listener] of listeners)
     doc.addEventListener(type, listener, true);
+  const own = {
+    state(control: EditControl) {
+      const state = history(control);
+      const editable = !control.readOnly && !state.composing;
+      return {
+        undo: editable && state.index > 0,
+        redo: editable && state.index < state.entries.length - 1,
+      };
+    },
+    replay: restore,
+  };
+  installed = own;
   return () => {
+    if (installed === own) installed = null;
     for (const [type, listener] of listeners)
       doc.removeEventListener(type, listener, true);
     keyedHistories.clear();

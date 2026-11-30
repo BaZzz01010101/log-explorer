@@ -13,6 +13,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import {
   createTab,
@@ -29,19 +30,35 @@ let page: Page;
 let directory: string;
 const temporaryRoot = resolve(".tmp", "desktop-local-update");
 const pending = () => join(directory, "local-update.json");
-const restart = () => join(directory, "local-update-restart.json");
+const launched = () => join(directory, "local-update-launched.json");
+const EXECUTABLE = "AWS Log Explorer.exe";
+const installed = () =>
+  readFile(join(directory, "win-unpacked", EXECUTABLE), "utf8");
 const exists = (path: string) =>
   stat(path).then(
     () => true,
     () => false,
   );
-const announce = (version: string) =>
-  writeFile(pending(), JSON.stringify({ version, token: version }));
+/** Stages a build as scripts/local-update.py does. */
+async function announce(version: string) {
+  await mkdir(join(directory, "win-unpacked-next"), { recursive: true });
+  await writeFile(join(directory, "win-unpacked-next", EXECUTABLE), version);
+  await writeFile(
+    pending(),
+    JSON.stringify({
+      version,
+      files: {
+        [EXECUTABLE]: createHash("sha256").update(version).digest("hex"),
+      },
+    }),
+  );
+}
 
 test.beforeEach(async () => {
   await mkdir(temporaryRoot, { recursive: true });
   directory = await mkdtemp(join(temporaryRoot, "case-"));
-  await writeFile(restart(), "{}");
+  await mkdir(join(directory, "win-unpacked"));
+  await writeFile(join(directory, "win-unpacked", EXECUTABLE), "old");
   const state = workspaceReducer(createWorkspace(), {
     type: "tab/open",
     tab: createTab("offline", [{ logGroup: "/ecs/checkout" }]),
@@ -86,7 +103,6 @@ const button = () => page.getByRole("button", { name: "Update", exact: true });
 
 test("Update appears left of New view while a build waits", async () => {
   await expect(button()).toHaveCount(0);
-  expect(await exists(restart())).toBe(false);
   await announce("99.0.1");
   await expect(button()).toBeVisible();
   const update = (await button().boundingBox())!;
@@ -125,23 +141,27 @@ test("Update appears left of New view while a build waits", async () => {
   await expect(button()).toHaveCount(0);
 });
 
-test("Update saves the workspace, closes the app and asks for a restart", async () => {
+test("Update saves the workspace, closes the app, installs the build and starts it", async () => {
   await announce("99.0.1");
   await expect(button()).toBeVisible();
   await page.getByRole("button", { name: "New log view", exact: true }).click();
   expect(await closeAppNaturally(app, { close: () => button().click() })).toBe(
     0,
   );
-  const request = JSON.parse(await readFile(restart(), "utf8"));
-  expect(request.version).toBe("99.0.1");
+  // The installer runs after the app has exited.
+  await expect.poll(() => exists(launched()), { timeout: 30000 }).toBe(true);
+  const request = JSON.parse(await readFile(launched(), "utf8"));
   expect(request.args).toContain("--background-verification");
+  expect(await installed()).toBe("99.0.1");
+  expect(await exists(pending())).toBe(false);
+  expect(await exists(join(directory, "win-unpacked-next"))).toBe(false);
   const saved = JSON.parse(
     await readFile(join(directory, "workspace.json"), "utf8"),
   );
   expect(saved.tabs.some((tab: any) => tab.sources.length === 0)).toBe(true);
 });
 
-test("a cancelled close takes the restart request back", async () => {
+test("a cancelled close stops the installer", async () => {
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => {
       (globalThis as any).__dialogs = ((globalThis as any).__dialogs ?? 0) + 1;
@@ -161,12 +181,14 @@ test("a cancelled close takes the restart request back", async () => {
   await expect
     .poll(() => app.evaluate(() => (globalThis as any).__dialogs))
     .toBe(1);
-  await expect.poll(() => exists(restart())).toBe(false);
   await expect(button()).toBeEnabled();
   // Closing without Update later must not restart the app.
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => ({ response: 1 })) as never;
   });
   expect(await closeAppNaturally(app)).toBe(0);
-  expect(await exists(restart())).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  expect(await exists(launched())).toBe(false);
+  expect(await installed()).toBe("old");
+  expect(await exists(pending())).toBe(true);
 });

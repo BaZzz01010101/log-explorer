@@ -121,6 +121,8 @@ const updates = new LocalUpdates(
     if (window && !window.isDestroyed())
       window.webContents.send("explorer:pending-update", version);
   },
+  // Tests check the installed folders instead of starting the app.
+  { launch: !process.env.EXPLORER_TEST_UPDATE_DIRECTORY },
 );
 const environment = () => ({
   version: app.getVersion(),
@@ -354,12 +356,12 @@ handle("gcp:workloads", (identity, project, context) => {
 handle("explorer:environment", environment);
 handle("explorer:get-pending-update", () => updates.version);
 handle("explorer:install-update", async () => {
-  if (!(await updates.requestRestart(process.argv.slice(1)))) return;
+  if (!(await updates.install(process.pid, process.argv.slice(1)))) return;
   try {
     await finishClose(true);
   } finally {
     // The user kept working after a failed save or cleanup.
-    if (!quitting) await updates.cancelRestart();
+    if (!quitting) updates.cancelInstall();
   }
 });
 handle("explorer:window-theme", (theme) => {
@@ -456,6 +458,10 @@ handle("explorer:save", (workspace) =>
 );
 handle("explorer:copy", (text) =>
   clipboard.writeText(z.string().max(COPY_TEXT_LIMIT).parse(text)),
+);
+// Paste in the edit menu; fields cap what they accept.
+handle("explorer:paste-text", async () =>
+  (await clipboard.readText()).slice(0, COPY_TEXT_LIMIT),
 );
 handle("explorer:export", async (content, extension) => {
   const data = z.string().max(50_000_000).parse(content);

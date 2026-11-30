@@ -49,6 +49,8 @@ interface Props {
   onTimezoneChange(timezone: Workspace["preferences"]["timezone"]): void;
   onRun(live?: boolean, more?: boolean, filterPattern?: string): void;
   onCancel(): void;
+  /** Loads earlier Recent events into a Live view. */
+  onLoadOlder?(): void;
   onSaveQuery(query: SavedQuery): void;
   onDeleteQuery?(queryId: string): void;
   onSavePreset(name: string): void;
@@ -65,6 +67,7 @@ export function QueryPane({
   onTimezoneChange,
   onRun,
   onCancel,
+  onLoadOlder,
   onSaveQuery,
   onDeleteQuery,
   onContext,
@@ -148,6 +151,18 @@ export function QueryPane({
     !stale &&
     (runtime.request.direction === "older" ||
       runtime.events.length < workspace.preferences.maxEvents),
+  );
+  const history = runtime?.recentHistory;
+  const livePaging = Boolean(
+    onLoadOlder &&
+    runtime?.live &&
+    !runtime.livePaused &&
+    !runtime.olderDone &&
+    tab.timePreset === "clear" &&
+    !stale &&
+    runtime.events.length > 0 &&
+    runtime.events.length < workspace.preferences.maxEvents &&
+    (!history || history.evicted === runtime.evicted),
   );
   const prefetched = useRef(new Set<string>());
   useEffect(() => {
@@ -574,17 +589,31 @@ export function QueryPane({
               onToggleFollow={() => setFollowLive((value) => !value)}
             />
           )}
-          pagination={{
-            scope: `${tab.id}:${paginationScope.current}`,
-            direction: runtime?.request?.direction,
-            loadingOlder:
-              runtime?.request?.direction === "older" &&
-              Boolean(runtime.request.cursor),
-            pageKey: canPage
-              ? JSON.stringify([runtime!.cursor, runtime!.request!.requestId])
-              : undefined,
-            onLoad: () => onRun(false, true),
-          }}
+          pagination={
+            livePaging
+              ? {
+                  scope: `${tab.id}:${paginationScope.current}`,
+                  direction: "older",
+                  loadingOlder: Boolean(history?.loading),
+                  pageKey: JSON.stringify([history?.cursor ?? "", "live"]),
+                  onLoad: () => onLoadOlder?.(),
+                }
+              : {
+                  scope: `${tab.id}:${paginationScope.current}`,
+                  direction: runtime?.request?.direction,
+                  loadingOlder:
+                    running &&
+                    runtime?.request?.direction === "older" &&
+                    Boolean(runtime.request.cursor),
+                  pageKey: canPage
+                    ? JSON.stringify([
+                        runtime!.cursor,
+                        runtime!.request!.requestId,
+                      ])
+                    : undefined,
+                  onLoad: () => onRun(false, true),
+                }
+          }
         />
       </div>
       <Modal

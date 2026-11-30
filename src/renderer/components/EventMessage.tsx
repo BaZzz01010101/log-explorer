@@ -51,6 +51,9 @@ export interface EventRow {
   level: LogLevel;
 }
 
+/** The JSON path of the keyboard's current field in this tree. */
+export const JsonCursorContext = createContext<string | null>(null);
+
 export const JsonTreeExpansionContext = createContext<{
   expanded: ReadonlyMap<string, Set<string>>;
   onChange(eventId: string, update: SetStateAction<Set<string>>): void;
@@ -382,6 +385,7 @@ export function JsonTree({
   onToggleAll?(expanded: boolean): void;
 }) {
   const match = useContext(EventHighlightContext);
+  const cursorPath = useContext(JsonCursorContext);
   const matchPaths = match?.paths ?? {};
   const pathKey = JSON.stringify(Object.keys(matchPaths).sort());
   const processedMatch = useRef<{ paths: string; enabled: boolean } | null>(
@@ -531,6 +535,7 @@ export function JsonTree({
           <div
             className="json-line"
             data-json-path={row.path}
+            data-json-current={cursorPath === row.path || undefined}
             data-deserialized={
               Array.from(deserializedPaths ?? []).some(
                 (path) =>

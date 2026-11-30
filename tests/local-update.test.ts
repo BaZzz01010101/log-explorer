@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -9,7 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LocalUpdates, localUpdateDirectory } from "../src/main/local-update";
+import {
+  LOCAL_UPDATE_EXECUTABLE,
+  LocalUpdates,
+  localUpdateDirectory,
+  spawnInstaller,
+} from "../src/main/local-update";
 
 let directory: string;
 beforeEach(async () => {
@@ -23,6 +30,14 @@ const announce = (content: unknown, age = 0) => {
     path,
     typeof content === "string" ? content : JSON.stringify(content),
   ).then(() => utimes(path, at, at));
+};
+
+const stage = async (content: string) => {
+  await mkdir(join(directory, "win-unpacked-next"), { recursive: true });
+  await writeFile(
+    join(directory, "win-unpacked-next", LOCAL_UPDATE_EXECUTABLE),
+    content,
+  );
 };
 
 describe("local updates", () => {
@@ -48,60 +63,134 @@ describe("local updates", () => {
     },
   );
 
-  it("reports a waiting build, a newer one and its end", async () => {
+  it("offers a staged build until it is installed, also after a long time", async () => {
     const changes = vi.fn();
     const updates = new LocalUpdates(directory, "0.1.1", changes);
     expect(await updates.check()).toBeNull();
-    await announce({ version: "0.1.2", token: "a" });
+    await stage("old");
+    await announce({ version: "0.1.2" }, 24 * 3600_000);
     expect(await updates.check()).toBe("0.1.2");
-    await updates.check();
-    await announce({ version: "0.1.3", token: "b" });
+    await announce({ version: "0.1.3" });
     await updates.check();
     await rm(join(directory, "local-update.json"));
     await updates.check();
     expect(changes.mock.calls).toEqual([["0.1.2"], ["0.1.3"], [null]]);
   });
 
-  it("ignores the running version, a script that stopped and damaged files", async () => {
-    const updates = new LocalUpdates(directory, "0.1.1", () => {});
-    for (const [content, age] of [
-      [{ version: "0.1.1" }, 0],
-      [{ version: "0.1.2" }, 60_000],
-      [{ version: "../evil" }, 0],
-      ["{", 0],
-      [{ version: "0.1.2", padding: "x".repeat(5000) }, 0],
-    ] as const) {
-      await announce(content, age);
+  it("ignores the running version, a missing staged build and damaged files", async () => {
+    const spawn = vi.fn();
+    const updates = new LocalUpdates(directory, "0.1.1", () => {}, { spawn });
+    await announce({ version: "0.1.2" });
+    expect(await updates.check()).toBeNull();
+    await stage("new");
+    for (const content of [
+      { version: "0.1.1" },
+      { version: "../evil" },
+      "{",
+      { version: "0.1.2", padding: "x".repeat(5000) },
+    ]) {
+      await announce(content);
       expect(
         await updates.check(),
         JSON.stringify(content).slice(0, 40),
       ).toBeNull();
-      expect(await updates.requestRestart([])).toBe(false);
+      expect(await updates.install(1, [])).toBe(false);
     }
-    expect(await readdir(directory)).toEqual(["local-update.json"]);
+    expect(spawn).not.toHaveBeenCalled();
     expect(
-      await new LocalUpdates(undefined, "0.1.1", () => {}).requestRestart([]),
+      await new LocalUpdates(undefined, "0.1.1", () => {}).install(1, []),
     ).toBe(false);
   });
 
-  it("asks for a restart and takes the request back", async () => {
-    const updates = new LocalUpdates(directory, "0.1.1", () => {});
-    await announce({ version: "0.1.2" });
-    expect(await updates.requestRestart(["--flag"])).toBe(true);
-    const path = join(directory, "local-update-restart.json");
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
-      version: "0.1.2",
-      args: ["--flag"],
+  it("starts one installer for the app and stops it when the app stays open", async () => {
+    const kill = vi.fn();
+    const spawn = vi.fn(() => ({ kill }) as never);
+    const updates = new LocalUpdates(directory, "0.1.1", () => {}, {
+      spawn,
+      launch: false,
     });
-    await updates.cancelRestart();
-    expect(await readdir(directory)).toEqual(["local-update.json"]);
+    await stage("new");
+    await announce({ version: "0.1.2" });
+    expect(await updates.install(42, ["--flag"])).toBe(true);
+    expect(await updates.install(42, ["--flag"])).toBe(true);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledWith({
+      directory,
+      version: "0.1.2",
+      pid: 42,
+      args: ["--flag"],
+      launch: false,
+    });
+    updates.cancelInstall();
+    expect(kill).toHaveBeenCalledTimes(1);
   });
 
-  it("drops a request left by an earlier run when the app starts", async () => {
-    await writeFile(join(directory, "local-update-restart.json"), "{}");
-    const updates = new LocalUpdates(directory, "0.1.1", () => {});
-    await updates.start();
-    expect(await readdir(directory)).toEqual([]);
-    updates.stop();
+  describe.runIf(process.platform === "win32")("installer", () => {
+    const sha = (text: string) =>
+      createHash("sha256").update(text).digest("hex");
+    const run = async (files: Record<string, string>) => {
+      await mkdir(join(directory, "win-unpacked"), { recursive: true });
+      await writeFile(
+        join(directory, "win-unpacked", LOCAL_UPDATE_EXECUTABLE),
+        "old",
+      );
+      await stage("new");
+      await announce({ version: "0.1.2", files });
+      // The app has exited: no process has this ID.
+      spawnInstaller({
+        directory,
+        version: "0.1.2",
+        pid: 2 ** 30,
+        args: ["--a b", "--c"],
+        launch: false,
+      });
+      // The installer outlives its starter; its result shows it finished.
+      await vi.waitFor(
+        () => readFile(join(directory, "local-update-launched.json"), "utf8"),
+        { timeout: 25000, interval: 200 },
+      );
+      const launched = JSON.parse(
+        await readFile(join(directory, "local-update-launched.json"), "utf8"),
+      );
+      expect(launched.args).toEqual(["--a b", "--c"]);
+      return readFile(
+        join(directory, "win-unpacked", LOCAL_UPDATE_EXECUTABLE),
+        "utf8",
+      );
+    };
+
+    it("swaps the staged build in, keeps a backup and starts the app", async () => {
+      expect(await run({ [LOCAL_UPDATE_EXECUTABLE]: sha("new") })).toBe("new");
+      const names = await readdir(directory);
+      expect(names).not.toContain("win-unpacked-next");
+      expect(names).not.toContain("local-update.json");
+      const backup = names.find((name) =>
+        name.startsWith("previous-standard-"),
+      )!;
+      expect(
+        await readFile(
+          join(directory, backup, "win-unpacked", LOCAL_UPDATE_EXECUTABLE),
+          "utf8",
+        ),
+      ).toBe("old");
+      expect(
+        await readFile(join(directory, "local-update.log"), "utf8"),
+      ).toMatch(/installed 0\.1\.2/);
+    }, 30000);
+
+    it("rolls back a build that does not match and still starts the app", async () => {
+      expect(await run({ [LOCAL_UPDATE_EXECUTABLE]: sha("other") })).toBe(
+        "old",
+      );
+      const names = await readdir(directory);
+      expect(names).toContain("win-unpacked-next");
+      expect(names).toContain("local-update.json");
+      expect(names.some((name) => name.startsWith("previous-standard-"))).toBe(
+        false,
+      );
+      expect(
+        await readFile(join(directory, "local-update.log"), "utf8"),
+      ).toMatch(/failed/);
+    }, 30000);
   });
 });

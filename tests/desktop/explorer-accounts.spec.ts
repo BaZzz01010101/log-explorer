@@ -382,3 +382,25 @@ for (const mode of ["json", "table", "hybrid"] as const) {
     },
   );
 }
+
+test("Manage profiles and regions opens the AWS section of Preferences", async () => {
+  const workspace = createWorkspace();
+  for (const connection of workspace.connections) connection.enabled = false;
+  await load(workspace);
+  await page
+    .getByRole("button", { name: "Manage profiles and regions", exact: true })
+    .click();
+  const preferences = page.getByRole("tabpanel", {
+    name: "Preferences",
+    exact: true,
+  });
+  const heading = preferences.getByRole("heading", {
+    name: "AWS profiles and regions",
+  });
+  await expect(heading).toBeInViewport();
+  // Later visits keep the scroll position the user left.
+  await preferences.evaluate((element) => (element.scrollTop = 0));
+  await page.getByRole("tab", { name: "Shortcuts", exact: true }).click();
+  await page.getByRole("tab", { name: "Preferences", exact: true }).click();
+  await expect(heading).not.toBeInViewport();
+});

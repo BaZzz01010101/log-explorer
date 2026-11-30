@@ -11,6 +11,7 @@ import {
   emptyRuntime,
   missedFrom,
   updatedRuntime,
+  withOlderPage,
   type TabRuntime,
 } from "./log-runtime";
 
@@ -41,9 +42,18 @@ export function useLogJobs(
   const requests = useRef(
     new Map<
       string,
-      { tabId: string; live: boolean; generation: number; stopping?: boolean }
+      {
+        tabId: string;
+        live: boolean;
+        generation: number;
+        stopping?: boolean;
+        /** Loads an earlier Recent page beside Live. */
+        older?: QueryRequest;
+      }
     >(),
   );
+  /** The earlier-page request of each Live view. */
+  const olderJobs = useRef(new Map<string, string>());
   const reloadRecent = useRef<(tab: LogTab) => Promise<void>>(async () => {});
   const current = useRef(new Map<string, string>());
   const latestRequest = useRef(
@@ -101,6 +111,17 @@ export function useLogJobs(
       );
     }
   }, []);
+  /** Stops a Live view's earlier-page request. */
+  const dropOlder = useCallback(
+    (tabId: string) => {
+      const id = olderJobs.current.get(tabId);
+      if (!id) return;
+      olderJobs.current.delete(tabId);
+      requests.current.delete(id);
+      void cancelQuietly(id);
+    },
+    [cancelQuietly],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -108,6 +129,31 @@ export function useLogJobs(
       const job = requests.current.get(update.requestId);
       const now = Date.now();
       const beat = lastBeat.current;
+      if (job?.older) {
+        const request = job.older;
+        const owns = () =>
+          ownsOperation(job.tabId, job.generation) &&
+          olderJobs.current.get(job.tabId) === update.requestId;
+        if (!owns()) return;
+        setRuntimes((previous) => {
+          const prior = previous[job.tabId];
+          if (!owns() || !prior?.live) return previous;
+          return {
+            ...previous,
+            [job.tabId]: withOlderPage(
+              prior,
+              update,
+              request,
+              workspaceRef.current.preferences.maxEvents,
+            ),
+          };
+        });
+        if (["complete", "error", "cancelled"].includes(update.state)) {
+          requests.current.delete(update.requestId);
+          olderJobs.current.delete(job.tabId);
+        }
+        return;
+      }
       if (
         !job ||
         (job.live && !canStream(job.tabId)) ||
@@ -148,7 +194,9 @@ export function useLogJobs(
       const ids = new Set([
         ...requests.current.keys(),
         ...current.current.values(),
+        ...olderJobs.current.values(),
       ]);
+      olderJobs.current.clear();
       operations.current.clear();
       operationSources.current.clear();
       observedSources.current.clear();
@@ -169,6 +217,7 @@ export function useLogJobs(
     async (tabId: string, pause = false) => {
       if (pause) sleepingLive.current.add(tabId);
       else sleepingLive.current.delete(tabId);
+      dropOlder(tabId);
       const generation = ++sequence.current;
       const state = workspaceRef.current;
       const tab = state.tabs.find((item) => item.id === tabId);
@@ -274,7 +323,7 @@ export function useLogJobs(
       if (needsRecentReload && ownsOperation(tabId, generation))
         await reloadRecent.current(tab);
     },
-    [ownsOperation],
+    [ownsOperation, dropOlder],
   );
 
   const run = useCallback(
@@ -312,6 +361,7 @@ export function useLogJobs(
       )
         return;
       sleepingLive.current.delete(tab.id);
+      dropOlder(tab.id);
       const pending = pendingTimeRefresh.current.get(tab.id);
       if (pending) clearTimeout(pending);
       pendingTimeRefresh.current.delete(tab.id);
@@ -450,8 +500,16 @@ export function useLogJobs(
                         },
                       }
                     : live && prior?.recentHistory
-                      ? { recentHistory: prior.recentHistory }
+                      ? {
+                          recentHistory: {
+                            ...prior.recentHistory,
+                            loading: undefined,
+                          },
+                        }
                       : {}),
+                  ...(live && retainHistory && prior.olderDone
+                    ? { olderDone: true }
+                    : {}),
                   state: "queued",
                   live,
                   liveState: live ? "connecting" : undefined,
@@ -519,10 +577,103 @@ export function useLogJobs(
         });
       }
     },
-    [cancelQuietly, ownsOperation, ownsRequest, canStream],
+    [cancelQuietly, ownsOperation, ownsRequest, canStream, dropOlder],
   );
 
   reloadRecent.current = (tab) => run(tab);
+
+  /** Loads the next earlier Recent page into a Live view. */
+  const loadOlder = useCallback(
+    async (tab: LogTab) => {
+      const prior = runtimesRef.current[tab.id];
+      const generation = operations.current.get(tab.id);
+      const history = prior?.recentHistory;
+      const state = workspaceRef.current;
+      const maxEvents = state.preferences.maxEvents;
+      const connection = state.connections.find(
+        (item) => item.id === tab.connectionId,
+      );
+      if (
+        !prior?.live ||
+        prior.livePaused ||
+        prior.olderDone ||
+        !connection ||
+        generation === undefined ||
+        olderJobs.current.has(tab.id) ||
+        !ownsOperation(tab.id, generation) ||
+        (history && history.evicted !== prior.evicted) ||
+        prior.events.length >= maxEvents
+      )
+        return;
+      let base: QueryRequest;
+      try {
+        base = history
+          ? { ...history.request, cursor: history.cursor || undefined }
+          : newRequest(tab, connection, state.connections, {
+              live: false,
+              maxEvents,
+            });
+      } catch {
+        return;
+      }
+      if (base.direction !== "older") return;
+      // The page fills the free room, so Live keeps its newest events.
+      const request: QueryRequest = {
+        ...base,
+        requestId: crypto.randomUUID(),
+        limit: Math.max(
+          1,
+          Math.min(base.limit, maxEvents - prior.events.length),
+        ),
+      };
+      olderJobs.current.set(tab.id, request.requestId);
+      requests.current.set(request.requestId, {
+        tabId: tab.id,
+        live: false,
+        generation,
+        older: base,
+      });
+      setRuntimes((previous) =>
+        previous[tab.id]?.live &&
+        olderJobs.current.get(tab.id) === request.requestId
+          ? {
+              ...previous,
+              [tab.id]: {
+                ...previous[tab.id],
+                recentHistory: {
+                  ...(previous[tab.id].recentHistory ?? {
+                    request: base,
+                    cursor: "",
+                    evicted: previous[tab.id].evicted,
+                  }),
+                  loading: true,
+                },
+              },
+            }
+          : previous,
+      );
+      try {
+        await window.explorer.query(request);
+      } catch {
+        if (olderJobs.current.get(tab.id) !== request.requestId) return;
+        olderJobs.current.delete(tab.id);
+        requests.current.delete(request.requestId);
+        setRuntimes((previous) => {
+          const runtime = previous[tab.id];
+          return runtime?.recentHistory
+            ? {
+                ...previous,
+                [tab.id]: {
+                  ...runtime,
+                  recentHistory: { ...runtime.recentHistory, loading: false },
+                },
+              }
+            : previous;
+        });
+      }
+    },
+    [ownsOperation],
+  );
 
   useEffect(() => {
     if (!ready) return;
@@ -552,6 +703,7 @@ export function useLogJobs(
           current.current.delete(tabId);
           void cancelQuietly(id);
         }
+        dropOlder(tabId);
       }
     }
     for (const tab of workspace.tabs) {
@@ -781,5 +933,5 @@ export function useLogJobs(
       }
     }
   }, [ready, awsEnabled, run]);
-  return { runtimes, run, cancel };
+  return { runtimes, run, cancel, loadOlder };
 }

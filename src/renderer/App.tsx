@@ -12,6 +12,7 @@ import {
   createTheme,
 } from "@mantine/core";
 import { Tooltip } from "./components/AppTooltip";
+import { TextContextMenu } from "./components/TextContextMenu";
 import { ApplicationMenu } from "./components/ApplicationMenu";
 import { Notifications, notifications } from "@mantine/notifications";
 import {
@@ -173,7 +174,7 @@ export default function App() {
       LIVE_SLEEP_BACKGROUND_MINUTES,
     workspace.preferences.liveSleepIdleMinutes ?? LIVE_SLEEP_IDLE_MINUTES,
   );
-  const { runtimes, run, cancel } = useLogJobs(
+  const { runtimes, run, cancel, loadOlder } = useLogJobs(
     workspace,
     ready,
     (message) => {
@@ -784,6 +785,7 @@ export default function App() {
       forceColorScheme={workspace.preferences.theme}
     >
       <Notifications position="top-right" limit={4} />
+      <TextContextMenu />
       <TextTooltips />
       <WorkspaceDragSurface workspace={workspace} dispatch={dispatch}>
         <div
@@ -902,7 +904,7 @@ export default function App() {
                     dispatch({ type: "favorites/remove", favoriteId })
                   }
                   onDropFavoriteResources={saveResourceFavorite}
-                  onManage={openSettings}
+                  onManage={() => showSettingsPageRef.current("connections")}
                 />
               </div>
               <div className="explorer-host" hidden={sidePanel !== "gcp"}>
@@ -1062,6 +1064,7 @@ export default function App() {
                         )
                       }
                       onCancel={() => void cancel(tab.id)}
+                      onLoadOlder={() => void loadOlder(tab)}
                       onSaveQuery={(query) =>
                         dispatch({ type: "query/save", query })
                       }

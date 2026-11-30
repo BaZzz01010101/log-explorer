@@ -62,15 +62,28 @@
 .connection-add-description {
   color: var(--mantine-color-dimmed);
 }
-.profile-connections-editor .settings-profile-cards {
-  width: 100%;
+.settings-preference-option + .profile-connections-editor {
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 .profile-connections-editor .configured-region {
   gap: 8px;
+  background: var(--mantine-color-body);
 }
 .profile-connections-editor .configured-region > .mantine-ActionIcon-root,
 .profile-connections-editor
   .settings-profile-heading
   > .mantine-ActionIcon-root {
   flex: 0 0 auto;
+}
+/* The bins show for the hovered row and for keyboard focus. */
+@media (hover: hover) {
+  .profile-connections-editor
+    :is(.configured-region, .settings-profile-heading):not(:hover)
+    > .mantine-ActionIcon-root:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+/* Lines up with the bins of the bordered region rows. */
+.profile-connections-editor .settings-profile-heading {
+  padding-right: 11px;
 }

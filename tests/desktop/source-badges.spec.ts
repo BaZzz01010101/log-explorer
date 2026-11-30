@@ -305,7 +305,7 @@ test("source name formats, badge hints and Set as message rules", async () => {
   await page
     .getByRole("menuitem", { name: "Set /request/path as message" })
     .click();
-  await expect(page.getByRole("tab", { name: "Display" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "Preferences" })).toHaveAttribute(
     "aria-selected",
     "true",
   );

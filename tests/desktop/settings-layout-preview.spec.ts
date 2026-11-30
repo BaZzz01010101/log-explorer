@@ -281,23 +281,21 @@ for (const theme of behaviorThemes) {
   test(`${theme} Settings centers single-column forms and preserves shortcut search while resizing`, async () => {
     await openWindow();
     await resizeSettings(1100, 650);
-    for (const category of ["Shortcuts", "Preferences", "Connections"]) {
+    for (const category of ["Shortcuts", "Preferences"]) {
       const panel = await choose(category);
-      if (category !== "Connections") {
-        const fields = panel.locator(
-          category === "Shortcuts"
-            ? ".shortcut-editor-row"
-            : ".settings-preferences-form .mantine-InputWrapper-root",
-        );
-        const first = await bounds(fields.nth(0)),
-          second = await bounds(fields.nth(1));
-        expect(
-          second.top,
-          `${category} fields stay in a single column`,
-        ).toBeGreaterThanOrEqual(first.bottom);
-        expect(Math.abs(first.left - second.left)).toBeLessThanOrEqual(1);
-        expect(Math.abs(first.width - second.width)).toBeLessThanOrEqual(1);
-      }
+      const fields = panel.locator(
+        category === "Shortcuts"
+          ? ".shortcut-editor-row"
+          : ".settings-preferences-form .mantine-InputWrapper-root",
+      );
+      const first = await bounds(fields.nth(0)),
+        second = await bounds(fields.nth(1));
+      expect(
+        second.top,
+        `${category} fields stay in a single column`,
+      ).toBeGreaterThanOrEqual(first.bottom);
+      expect(Math.abs(first.left - second.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(first.width - second.width)).toBeLessThanOrEqual(1);
       const content = panel.locator(
         category === "Shortcuts"
           ? ".shortcut-editor"
@@ -335,7 +333,47 @@ for (const theme of behaviorThemes) {
       name: "Search commands",
       exact: true,
     });
+    // Few results need no scrollbar; the content must not move.
+    const row = shortcuts.locator(".shortcut-editor-row").first();
+    const scrolled = await bounds(row);
+    // The focus indication is the same as in the other Settings fields.
+    const focusStyle = (field: Locator) =>
+      field.evaluate(async (element) => {
+        await Promise.all(
+          element.getAnimations().map((animation) => animation.finished),
+        );
+        const style = getComputedStyle(element);
+        return [
+          style.borderColor,
+          style.outlineStyle,
+          style.fontSize,
+          style.height,
+        ];
+      });
+    const preferences = await choose("Preferences");
+    const fontSize = preferences.getByRole("textbox", {
+      name: "Log font size",
+      exact: true,
+    });
+    await fontSize.click();
+    const expected = await focusStyle(fontSize);
+    await choose("Shortcuts");
+    await search.click();
+    expect(await focusStyle(search)).toEqual(expected);
+    await search.press("x");
+    expect(await focusStyle(search)).toEqual(expected);
+    await shortcuts
+      .getByRole("button", { name: "Clear command search", exact: true })
+      .click();
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
     await search.fill("highlight");
+    await expect(shortcuts.locator(".shortcut-editor-row")).toHaveCount(3);
+    const filtered = await bounds(row);
+    expect([filtered.left, filtered.right]).toEqual([
+      scrolled.left,
+      scrolled.right,
+    ]);
     await resizeSettings(1100, 1000);
     await expect(search).toHaveValue("highlight");
     await expect(shortcuts.locator(".shortcut-editor-row")).toHaveCount(3);

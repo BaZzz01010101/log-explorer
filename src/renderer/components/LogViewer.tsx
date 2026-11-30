@@ -23,6 +23,7 @@ import {
 } from "@mantine/core";
 import { Tooltip } from "./AppTooltip";
 import { Menu } from "./AppMenu";
+import { MenuShortcut } from "./MenuShortcut";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -119,6 +120,7 @@ import {
   HighlightText,
   MessageContent,
   objectExpansionPaths,
+  JsonCursorContext,
   JsonTreeExpansionContext,
   type JsonExpansionState,
 } from "./EventMessage";
@@ -467,7 +469,7 @@ export function LogViewer({
       window.removeEventListener("pointercancel", release);
     };
   }, []);
-  const loadingOlder = Boolean(olderRequested) || Boolean(loading && pagination?.loadingOlder);
+  const loadingOlder = Boolean(olderRequested) || Boolean(pagination?.loadingOlder);
   /**
    * Requests the next older Recent page. The current first row becomes the
    * first visible row once the page arrives; `keepBottom` keeps the initial
@@ -791,6 +793,93 @@ export function LogViewer({
     true,
     interactionState?.selection,
   );
+  // Hybrid field navigation: the current JSON field of the current row.
+  const fieldNavigation =
+    view.mode === "hybrid" && preferences.hybridFieldNavigation !== false;
+  const keyboardMenu = useRef(false);
+  const [fieldCursor, setFieldCursor] = useState<{
+    id: string;
+    path: string;
+  } | null>(null);
+  if (
+    fieldCursor &&
+    (fieldCursor.id !== selection.selectedId ||
+      !fieldNavigation ||
+      !expansion.isExpanded(fieldCursor.id))
+  )
+    setFieldCursor(null);
+  const fieldLines = (id: string) => [
+    ...(scrollRef.current
+      ?.querySelector(`.virtual-event[data-event-id="${CSS.escape(id)}"]`)
+      ?.querySelectorAll<HTMLElement>(
+        ".hybrid-detail .json-line[data-json-path]",
+      ) ?? []),
+  ];
+  const fieldLine = (id: string, path: string) =>
+    fieldLines(id).find((line) => line.dataset.jsonPath === path);
+  // Keeps the current field visible below the sticky header.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    const line = fieldCursor && fieldLine(fieldCursor.id, fieldCursor.path);
+    if (!scroll || !line) return;
+    line.scrollIntoView({ block: "nearest" });
+    const header =
+      scroll.querySelector<HTMLElement>(".log-table-header")?.getBoundingClientRect()
+        .bottom ?? scroll.getBoundingClientRect().top;
+    const above = header - line.getBoundingClientRect().top;
+    if (above > 0) scroll.scrollTop -= above;
+  }, [fieldCursor]);
+  /** Moves through the JSON fields of unfolded rows; false leaves the key to rows. */
+  const moveField = (key: string) => {
+    const id = selection.selectedId;
+    if (!fieldNavigation || !id) return false;
+    const current = fieldCursor?.id === id ? fieldCursor.path : null;
+    const lines = expansion.isExpanded(id) ? fieldLines(id) : [];
+    const at = lines.findIndex((line) => line.dataset.jsonPath === current);
+    const enter = (rowId: string, line: HTMLElement | undefined) => {
+      if (!line) return false;
+      setFieldCursor({ id: rowId, path: line.dataset.jsonPath ?? "" });
+      return true;
+    };
+    if (key === "ArrowDown") {
+      if (enter(id, lines[current === null ? 0 : at + 1])) return true;
+      setFieldCursor(null);
+      return false;
+    }
+    if (key === "ArrowUp") {
+      if (current !== null) {
+        if (at > 0) return enter(id, lines[at - 1]);
+        setFieldCursor(null);
+        return true;
+      }
+      // Up from a row enters the unfolded fields of the row above.
+      const previous = rows[selection.index - 1]?.original.event.id;
+      if (!previous || !expansion.isExpanded(previous)) return false;
+      const above = fieldLines(previous);
+      if (!above.length) return false;
+      selection.select(previous);
+      return enter(previous, above[above.length - 1]);
+    }
+    if (current === null || at < 0) return false;
+    const toggle = lines[at]!.querySelector<HTMLButtonElement>(
+      ":scope > .json-toggle[aria-label]",
+    );
+    const open = toggle?.getAttribute("aria-label")?.startsWith("Collapse");
+    if (key === "ArrowRight") {
+      if (toggle && !open) toggle.click();
+      return true;
+    }
+    // Left folds the field, then moves to its parent, then folds the row.
+    if (toggle && open) {
+      toggle.click();
+      return true;
+    }
+    if (current === "") {
+      setFieldCursor(null);
+      return false;
+    }
+    return enter(id, fieldLine(id, current.slice(0, current.lastIndexOf("/"))));
+  };
   useEffect(() => {
     // Selection changes by the viewer release the lock first, so only row
     // updates re-select the newest event here.
@@ -832,8 +921,8 @@ export function LogViewer({
       lock.awaitingIndicator = false;
       scroll.scrollTop = 0;
     }
-    if (lock.phase === "tracking" && loading && pagination.loadingOlder) lock.expires = Infinity;
-    if (lock.phase === "tracking" && lock.expires === Infinity && !loading) {
+    if (lock.phase === "tracking" && pagination.loadingOlder) lock.expires = Infinity;
+    if (lock.phase === "tracking" && lock.expires === Infinity && !pagination.loadingOlder) {
       lock.phase = "holding";
       lock.expires = performance.now() + RECENT_HOLD_MS;
     }
@@ -1760,9 +1849,26 @@ export function LogViewer({
                   )
                 )
                   return;
-                const row = target.closest<HTMLElement>("[data-event-id]");
+                let row = target.closest<HTMLElement>("[data-event-id]");
+                const keyboard = !row && Boolean(selection.selectedId);
+                // The context menu key opens the current field's or row's menu.
+                if (keyboard) {
+                  const field =
+                    fieldCursor &&
+                    fieldLine(fieldCursor.id, fieldCursor.path)?.querySelector<HTMLButtonElement>(
+                      ".json-field-actions",
+                    );
+                  if (field) {
+                    event.preventDefault();
+                    field.click();
+                    return;
+                  }
+                  row = event.currentTarget.querySelector<HTMLElement>(
+                    `.virtual-event[data-event-id="${CSS.escape(selection.selectedId!)}"]`,
+                  );
+                }
                 const id = row?.dataset.eventId;
-                if (!id) return;
+                if (!row || !id) return;
                 event.preventDefault();
                 // Snapshot before menu focus can collapse the native selection.
                 // Reject selections from the inspector or spanning other rows.
@@ -1786,7 +1892,13 @@ export function LogViewer({
                 if (id && !selectedEventIds.has(id)) selection.select(id);
                 setContextEventId(id);
                 setColumnMenu(null);
-                setContextPosition({ x: event.clientX, y: event.clientY });
+                keyboardMenu.current = keyboard;
+                const box = row.getBoundingClientRect();
+                setContextPosition(
+                  keyboard
+                    ? { x: box.left + 24, y: Math.min(box.bottom, box.top + 34) }
+                    : { x: event.clientX, y: event.clientY },
+                );
               }}
               onKeyDown={(event) => {
                 if (event.defaultPrevented) return;
@@ -1799,9 +1911,24 @@ export function LogViewer({
                     'input,textarea,select,[contenteditable="true"],[role="separator"]',
                   ) ||
                   (target.closest("button") &&
-                    !target.closest(".inspect-cell,.expand-event"))
+                    !target.closest(".inspect-cell,.expand-event,.json-field-actions"))
                 )
                   return;
+                // A closed field menu returns focus to its button.
+                if (target.closest(".json-field-actions"))
+                  scrollRef.current?.focus({ preventScroll: true });
+                if (
+                  ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key) &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.altKey &&
+                  !event.shiftKey &&
+                  moveField(event.key)
+                ) {
+                  event.preventDefault();
+                  onPauseLiveFollow?.();
+                  return;
+                }
                 if ((event.key === "PageUp" || event.key === "PageDown") && !event.ctrlKey && !event.metaKey && !event.altKey) {
                   const scroll = scrollRef.current;
                   const list = scroll?.querySelector<HTMLElement>(".virtual-events");
@@ -1899,8 +2026,9 @@ export function LogViewer({
                   if (index >= 0) revealIndex(index);
                   if ((direction === "last" || direction === "next") && !event.shiftKey)
                     followAtLastRow(index);
-                  // Home, or Up on the first row, asks for older Recent events.
-                  if (direction === "first" || (direction === "previous" && fromFirst && !event.shiftKey))
+                  // Home or Up on the first row asks for older Recent events;
+                  // Home elsewhere only moves to the first row.
+                  if (fromFirst && (direction === "first" || (direction === "previous" && !event.shiftKey)))
                     requestOlderFromKeyboard();
                 } else if (event.key === "Enter" && selection.selectedId) {
                   event.preventDefault();
@@ -2023,6 +2151,9 @@ export function LogViewer({
                             data-event-id={row.event.id}
                             data-selected={selectedEventIds.has(row.event.id)}
                             data-current={selection.selectedId === row.event.id}
+                            data-field-cursor={
+                              fieldCursor?.id === row.event.id || undefined
+                            }
                             data-highlighted={Boolean(
                               highlight?.row.background ||
                               highlight?.row.foreground,
@@ -2234,6 +2365,13 @@ export function LogViewer({
                                   ))}
                                 </div>
                                 {view.mode === "hybrid" && expanded && (
+                                  <JsonCursorContext.Provider
+                                    value={
+                                      fieldCursor?.id === row.event.id
+                                        ? fieldCursor.path
+                                        : null
+                                    }
+                                  >
                                   <ExpandedEventDetails
                                     eventId={row.event.id}
                                     autoFitRequest={
@@ -2332,6 +2470,7 @@ export function LogViewer({
                                       )}
                                     />
                                   </ExpandedEventDetails>
+                                  </JsonCursorContext.Provider>
                                 )}
                               </>
                             )}
@@ -2352,7 +2491,13 @@ export function LogViewer({
               hideDetached={false}
               opened={contextPosition !== null}
               onChange={(opened) => {
-                if (!opened) setContextPosition(null);
+                if (opened) return;
+                setContextPosition(null);
+                // A menu from the keyboard gives focus back to the rows.
+                if (keyboardMenu.current)
+                  requestAnimationFrame(() =>
+                    scrollRef.current?.focus({ preventScroll: true }),
+                  );
               }}
               returnFocus={false}
             >
@@ -2372,6 +2517,7 @@ export function LogViewer({
               <Menu.Dropdown>
                 <Menu.Item
                   leftSection={<IconCopy size={14} />}
+                  rightSection={<MenuShortcut shortcut="Control+C" />}
                   disabled={contextSelectedText.length === 0}
                   onClick={() => void copy(contextSelectedText)}
                 >
@@ -2384,6 +2530,7 @@ export function LogViewer({
                     selection.selectedIds.length === 0 ||
                     filtering
                   }
+                  rightSection={<MenuShortcut shortcut="Control+C" />}
                   onClick={() => void copySelected("messages")}
                 >
                   Copy selected messages
@@ -2396,6 +2543,7 @@ export function LogViewer({
                       selection.selectedIds.length === 0 ||
                       filtering
                     }
+                    rightSection={<MenuShortcut shortcut="Control+Shift+C" />}
                     onClick={() => void copySelected("rows")}
                   >
                     Copy selected rows

@@ -1,3 +1,4 @@
+import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ShortcutsEditor } from "../src/renderer/components/ShortcutsEditor";
@@ -11,6 +12,19 @@ import {
   shortcutFromKeyboardEvent,
   shortcutMatches,
 } from "../src/shared/shortcuts";
+
+vi.mock("@mantine/core", () => ({
+  ActionIcon: ({ children, ...props }: { children?: ReactNode }) =>
+    createElement("button", props, children),
+  TextInput: ({
+    rightSection,
+    leftSection: _leftSection,
+    ...props
+  }: Record<string, unknown>) => [
+    createElement("input", { key: "input", ...props }),
+    createElement("span", { key: "right" }, rightSection as ReactNode),
+  ],
+}));
 
 const key = (value: string, patch: Record<string, unknown> = {}) => ({
   key: value,
@@ -176,7 +190,11 @@ it("searches command labels and scope without editing bindings", async () => {
   await mount();
   await act(async () =>
     renderer.root
-      .findByProps({ "aria-label": "Search commands" })
+      .find(
+        (node) =>
+          node.type === "input" &&
+          node.props["aria-label"] === "Search commands",
+      )
       .props.onChange({ currentTarget: { value: "local filter" } }),
   );
   expect(renderer.root.findAll((node) => node.type === "li")).toHaveLength(3);

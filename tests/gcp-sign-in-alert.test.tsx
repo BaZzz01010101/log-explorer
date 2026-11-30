@@ -46,6 +46,9 @@ function pendingSignIn() {
 }
 afterEach(() => cleanup());
 
+/** Clicks right after Sign in and Cancel switch are ignored. */
+const switchGuard = () => new Promise((resolve) => setTimeout(resolve, 520));
+
 const show = (onRetry: () => void, live = false) =>
   render(
     <MantineProvider env="test">
@@ -99,11 +102,18 @@ it("cancels a waiting sign-in without showing an error", async () => {
   const retry = vi.fn();
   show(retry);
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Continue in your browser",
+  );
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  await switchGuard();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(gcpCancelSignIn).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
   );
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
   expect(screen.queryByText(/cancelled/i)).toBeNull();
   expect(retry).not.toHaveBeenCalled();
 });
@@ -114,13 +124,30 @@ it("signs in again after cancelling a stuck sign-in", async () => {
   const retry = vi.fn();
   show(retry);
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await switchGuard();
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
   );
+  await switchGuard();
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   await waitFor(() => expect(retry).toHaveBeenCalledTimes(1));
   expect(gcpCancelSignIn).toHaveBeenCalledTimes(1);
   expect(gcpSignIn).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/cancelled/i)).toBeNull();
+});
+
+it("keeps one button and ignores double-clicks on it", async () => {
+  pendingSignIn();
+  show(vi.fn());
+  const button = screen.getByRole("button", { name: "Sign in" });
+  fireEvent.click(button);
+  expect(await screen.findByRole("button", { name: "Cancel" })).toBe(button);
+  fireEvent.click(button);
+  expect(gcpCancelSignIn).not.toHaveBeenCalled();
+  await switchGuard();
+  fireEvent.click(button);
+  expect(await screen.findByRole("button", { name: "Sign in" })).toBe(button);
+  fireEvent.click(button);
+  expect(gcpSignIn).toHaveBeenCalledTimes(1);
 });

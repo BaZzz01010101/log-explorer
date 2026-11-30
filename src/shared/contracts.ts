@@ -294,6 +294,8 @@ export interface Preferences {
   /** Highlight text color of each theme. */
   highlightTextColors?: import("./quick-highlight").HighlightTextColors;
   autoExpandFilterMatches?: boolean;
+  /** Up and Down move through the JSON fields of unfolded Hybrid rows. */
+  hybridFieldNavigation?: boolean;
   newColumnPosition?: NewColumnPosition;
   /** Source name formats for badges and the Source column. */
   sourceNameFormats?: import("./display-rules").SourceNameFormats;
@@ -407,6 +409,8 @@ export interface ExplorerApi {
     extension: "json" | "csv" | "jsonl",
   ): Promise<boolean>;
   copy(text: string): Promise<void>;
+  /** The clipboard text, for Paste in the edit menu. */
+  pasteText(): Promise<string>;
 }
 declare global {
   interface Window {
