@@ -359,7 +359,8 @@ for (const theme of ["light", "dark"]) {
   if (runsBehaviorTest(theme))
     test(`${theme} automatic names suppress redundant tooltips while clipped and descriptive favorite or tab hints remain`, async () => {
       const automatic = favoriteName("auto", "orders-api");
-      await expect(automatic).toHaveAttribute("data-tooltip", "orders-api");
+      // Favorites show no tooltips.
+      await expect(automatic).not.toHaveAttribute("data-tooltip");
       const favoriteLabel = automatic.locator("span").last();
       expect(
         await favoriteLabel.evaluate(
@@ -378,8 +379,7 @@ for (const theme of ["light", "dark"]) {
 
       await leave();
       await clipText(favoriteLabel);
-      await automatic.hover();
-      await expect(tooltip()).toHaveText("orders-api");
+      await absent(automatic);
       await leave();
       await favoriteLabel.evaluate((element) => element.removeAttribute("style"));
       await clipText(tabLabel);
@@ -388,13 +388,10 @@ for (const theme of ["light", "dark"]) {
       await leave();
       await tabLabel.evaluate((element) => element.removeAttribute("style"));
 
+      await absent(favoriteName("renamed", "Incident review"));
+      await absent(favoriteName("multiple", "Mixed Sources"));
       for (const [target, sources] of [
-        [favoriteName("renamed", "Incident review"), ["payments-worker"]],
         [tab("Incident review"), ["payments-worker"]],
-        [
-          favoriteName("multiple", "Mixed Sources"),
-          ["orders-api", "media-pipeline"],
-        ],
         [tab("Mixed Sources"), ["orders-api", "media-pipeline"]],
       ] as const) {
         await target.hover();

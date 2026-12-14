@@ -18,15 +18,19 @@ import {
   projectEntry,
 } from "./workspace-parse";
 import { setConnections } from "./workspace-settings";
+import { tabTitle } from "./source-labels";
 import type { WorkspaceAction } from "./workspace-types";
 
 /** Configuration of a view for a favorite, which is never pinned. */
 export function favoriteView<
   T extends { favoriteId?: string; pinned?: boolean },
 >(view: T): T {
-  const copy = { ...unlinkFavorite(view) };
+  const copy = structuredClone({ ...unlinkFavorite(view) });
   delete copy.pinned;
-  return structuredClone(copy);
+  // Sorting belongs to the open view only.
+  const config = (copy as { view?: { sort?: unknown } }).view;
+  if (config && typeof config === "object") delete config.sort;
+  return copy;
 }
 
 /** Capture configuration, including connection identity, without retaining log payloads. */
@@ -67,10 +71,11 @@ export function favoriteSnapshot({
 }: ViewFavorite) {
   return JSON.stringify({
     ...saved,
-    // Pinning and preview belong to the tab; older favorites saved them.
-    tabs: saved.tabs.map(
-      ({ pinned: _pinned, preview: _preview, ...tab }) => tab,
-    ),
+    // Pinning, preview and sorting belong to the tab; older favorites saved them.
+    tabs: saved.tabs.map((tab) => {
+      const { preview: _preview, ...rest } = favoriteView(tab);
+      return rest;
+    }),
     split: saved.split && favoriteView(saved.split),
   });
 }
@@ -364,13 +369,24 @@ export function reduceFavorites(
       return projectFavoriteSave(state, action.tabId).workspace;
     case "favorites/save-resources":
       return projectResourceFavorite(state, action.payload).workspace;
-    case "favorites/rename": {
+    case "favorites/edit": {
       const title = action.title.trim().slice(0, 120);
       if (!title) return input;
       return {
         ...state,
         favorites: state.favorites.map((favorite) =>
-          favorite.id === action.favoriteId ? { ...favorite, title } : favorite,
+          favorite.id === action.favoriteId
+            ? {
+                ...favorite,
+                title,
+                tabs: favorite.tabs.map((tab, index) => {
+                  const sources = action.sources?.[index];
+                  return sources?.length
+                    ? { ...tab, sources, title: tabTitle(sources) }
+                    : tab;
+                }),
+              }
+            : favorite,
         ),
       };
     }

@@ -17,7 +17,7 @@ it("names normal and split views after their favorite alias when reopened", () =
     });
     const favoriteId = state.favorites[0].id;
     state = workspaceReducer(state, {
-      type: "favorites/rename",
+      type: "favorites/edit",
       favoriteId,
       title: "My saved investigation",
     });

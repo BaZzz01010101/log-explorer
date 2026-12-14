@@ -5,6 +5,8 @@
  *   very bottom (and the newest event selected) until the viewer interacts,
  *   so late row measurements, highlight results and auto-loaded older pages
  *   cannot drift the initial position.
+ * - `top`: the same with the newest event first, where older pages are
+ *   appended at the bottom and need no row lock.
  * - `row`: an older page, requested at the top (scrolled to the top, Up on the
  *   first row, PageUp reaching it, or Home), anchors the first loaded row.
  *   While `tracking` (loading) it lands just below the header, unless the
@@ -14,6 +16,7 @@
  */
 export type RecentScrollLock =
   | { kind: "bottom" }
+  | { kind: "top" }
   | {
       kind: "row";
       id: string;

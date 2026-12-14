@@ -50,6 +50,8 @@ it("saves an entire combined view and reopens an independent copy after restart"
     ratio: 0.65,
   });
   const savedTabs = structuredClone(state.tabs);
+  // Sorting belongs to the open view, not to the favorite.
+  delete savedTabs[0]!.view.sort;
   const layout = structuredClone(state.layout);
   state = workspaceReducer(state, {
     type: "favorites/save",
@@ -93,7 +95,7 @@ it("renames a favorite without changing its snapshot and retains the alias acros
   });
   const snapshot = structuredClone(state.favorites[0]);
   state = workspaceReducer(state, {
-    type: "favorites/rename",
+    type: "favorites/edit",
     favoriteId: snapshot.id,
     title: "  Production errors  ",
   });
@@ -109,7 +111,7 @@ it("renames a favorite without changing its snapshot and retains the alias acros
   const renamed = state;
   expect(
     workspaceReducer(state, {
-      type: "favorites/rename",
+      type: "favorites/edit",
       favoriteId: snapshot.id,
       title: "   ",
     }),

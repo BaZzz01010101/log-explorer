@@ -24,7 +24,7 @@ const snapshot = (grid: Locator, id: string) =>
     };
   }, id);
 
-async function setMaximumEvents(page: Page, value: string) {
+async function setMaximumEvents(page: Page, value: string, newestFirst = false) {
   await openSettingsWindow(page);
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await dialog.getByRole("tab", { name: "Preferences", exact: true }).click();
@@ -33,8 +33,92 @@ async function setMaximumEvents(page: Page, value: string) {
   await page.keyboard.press("ControlOrMeta+A");
   await maximum.pressSequentially(value);
   await page.keyboard.press("Tab");
+  if (newestFirst) {
+    await dialog.getByRole("combobox", { name: "Default time order", exact: true }).click();
+    await page.getByRole("option", { name: "Newest first", exact: true }).click();
+  }
   await dialog.getByRole("button", { name: "Close settings" }).click();
 }
+
+/** Starts the offline app with each page in flight long enough to see its bar. */
+async function launch(directory: string) {
+  const environment: Record<string, string> = {};
+  for (const name of ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "COMSPEC"])
+    if (process.env[name]) environment[name] = process.env[name]!;
+  const packaged = process.env.EXPLORER_DESKTOP_PACKAGED === "1";
+  return electron.launch({
+    executablePath: packaged ? desktopExecutablePath() : undefined,
+    args: [...(packaged ? [] : [process.cwd()]), "--offline-verification", "--background-verification", "--disable-background-networking"],
+    env: {
+      ...environment,
+      EXPLORER_TEST_USER_DATA: directory,
+      USERPROFILE: directory,
+      LOCALAPPDATA: directory,
+      APPDATA: directory,
+      AWS_CONFIG_FILE: join(directory, "missing"),
+      AWS_SHARED_CREDENTIALS_FILE: join(directory, "missing"),
+      AWS_EC2_METADATA_DISABLED: "true",
+      EXPLORER_TEST_QUERY_DELAY_MS: "1200",
+    },
+  });
+}
+
+test("Recent newest first opens at the top and loads older pages below the rows", async () => {
+  test.setTimeout(180000);
+  await mkdir(root, { recursive: true });
+  const directory = await mkdtemp(join(root, "case-"));
+  const app = await launch(directory);
+  try {
+    const page = await app.firstWindow();
+    await (await page.context().newCDPSession(page)).send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await expect(page.locator('.query-status[data-query-state="complete"]')).toBeAttached();
+    await setMaximumEvents(page, "400", true);
+    const grid = page.locator(".viewer-scroll");
+    const fixture = (index: number) =>
+      JSON.stringify(["offline", `fixture:/aws/lambda/orders-api:${index}`]);
+    const state = async (id = "") => {
+      const result = await snapshot(grid, id);
+      const height = await grid.evaluate((element) => element.clientHeight);
+      return { ...result, height };
+    };
+    await page.getByTestId("run-query").click();
+    await expect.poll(async () => (await state()).current, { timeout: 10000 }).toBe(fixture(539));
+    for (let check = 0; check < 3; check++) {
+      expect((await state()).scrollTop).toBe(0);
+      await page.waitForTimeout(250);
+    }
+    await grid.focus();
+    // The first End only moves to the oldest loaded row; End there loads.
+    await page.keyboard.press("End");
+    await expect.poll(async () => (await state()).current).toBe(fixture(440));
+    await page.waitForTimeout(800);
+    expect((await state()).indicatorTop).toBeNull();
+    expect((await state()).rows).toBe(100);
+    const pageBelow = async (trigger: () => Promise<void>, last: number) => {
+      const before = await state(fixture(last));
+      await trigger();
+      await expect.poll(async () => (await state()).indicatorTop).not.toBeNull();
+      const loading = await state(fixture(last));
+      // The bar opens below the last row, in view.
+      expect(loading.indicatorBottom!).toBeLessThanOrEqual(loading.height + 1);
+      expect(loading.indicatorTop!).toBeGreaterThan(loading.header);
+      await expect.poll(async () => (await state()).indicatorTop, { timeout: 10000 }).toBeNull();
+      await expect.poll(async () => (await state()).rows).toBe(Math.min(before.rows + 100, 400));
+      // Appended rows leave the rows on screen where they were.
+      const landed = await state(fixture(last));
+      expect(Math.abs(landed.rowOffset! - loading.rowOffset!)).toBeLessThanOrEqual(1);
+      await expect(grid.locator(`[data-event-id='${fixture(last - 1)}']`)).toBeAttached();
+    };
+    await pageBelow(() => page.keyboard.press("End"), 440);
+    // Mouse wheel to the very bottom.
+    await grid.hover();
+    await pageBelow(() => page.mouse.wheel(0, 100000), 340);
+  } finally {
+    await app.close();
+    if (!resolve(directory).startsWith(root + sep + "case-")) throw new Error("Unsafe test cleanup path");
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 
 for (const wrap of [false, true])
   test(`Recent${wrap ? " (wrapped rows)" : ""} opens at the newest row and keeps rows steady while older pages load`, async () => {

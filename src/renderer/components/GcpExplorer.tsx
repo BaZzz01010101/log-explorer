@@ -36,7 +36,11 @@ import { shortcutMatches } from "../../shared/shortcuts";
 import { Tooltip } from "./AppTooltip";
 import { Menu } from "./AppMenu";
 import { Field, SourceDetailsFrame, SourceDetailsName } from "./SourceDetails";
-import { ViewFavorites, type FavoriteOpenMode } from "./ViewFavorites";
+import {
+  ViewFavorites,
+  type FavoriteEdit,
+  type FavoriteOpenMode,
+} from "./ViewFavorites";
 import { ResourceDragLabel } from "./ResourceDragLabel";
 import type { ResourcePayload } from "../resource-drag";
 import { FilterMatchButtons } from "./FilterMatchButtons";
@@ -59,7 +63,7 @@ export function GcpExplorer({
   onSourceAction,
   favorites = [],
   onOpenFavorite,
-  onRenameFavorite,
+  onEditFavorite,
   onMoveFavorite,
   onRemoveFavorite,
   onDropFavoriteResources,
@@ -90,7 +94,7 @@ export function GcpExplorer({
   ): void;
   favorites?: ViewFavorite[];
   onOpenFavorite?(id: string, mode?: FavoriteOpenMode): void;
-  onRenameFavorite?(id: string, title: string): void;
+  onEditFavorite?(id: string, edit: FavoriteEdit): void;
   onMoveFavorite?(id: string, beforeId: string | null): void;
   onRemoveFavorite?(id: string): void;
   onDropFavoriteResources?(payload: ResourcePayload): void;
@@ -644,7 +648,7 @@ export function GcpExplorer({
           dropId="gcp-view-favorites"
           favorites={favorites}
           onOpen={onOpenFavorite}
-          onRename={onRenameFavorite}
+          onEdit={onEditFavorite}
           onMove={onMoveFavorite}
           onRemove={onRemoveFavorite}
           onDropResources={onDropFavoriteResources}

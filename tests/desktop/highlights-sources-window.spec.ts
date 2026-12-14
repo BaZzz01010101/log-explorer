@@ -991,6 +991,8 @@ test("tab context menu saves a complete split view, reopens an independent snaps
   });
   const originalIds = workspace.tabs.map((tab) => tab.id),
     originalTabs = structuredClone(workspace.tabs);
+  // Favorites leave sorting to the open view.
+  for (const tab of originalTabs) delete tab.view.sort;
   await writeFile(join(directory, "workspace.json"), JSON.stringify(workspace));
   await launch();
   await page
@@ -1169,19 +1171,19 @@ test("favorite context menus track the pointer and rename aliases persist withou
       return Math.hypot(box.x - point.x, box.y - point.y);
     })
     .toBeLessThan(18);
-  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const rename = page.getByRole("dialog", {
-    name: "Rename favorite",
+    name: "Edit favorite",
     exact: true,
   });
-  await rename.getByLabel("Favorite name", { exact: true }).fill(" ");
+  await rename.getByLabel("Name", { exact: true }).fill(" ");
   await expect(
-    rename.getByRole("button", { name: "Rename", exact: true }),
+    rename.getByRole("button", { name: "Save", exact: true }),
   ).toBeDisabled();
   await rename
-    .getByLabel("Favorite name", { exact: true })
+    .getByLabel("Name", { exact: true })
     .fill("Production errors");
-  await rename.getByRole("button", { name: "Rename", exact: true }).click();
+  await rename.getByRole("button", { name: "Save", exact: true }).click();
   await expect(rename).not.toBeVisible();
   await expect(favorite).toHaveText("Production errors");
   await expect(page.locator(".workspace-tab").getByRole("tab")).toContainText(
@@ -1192,7 +1194,7 @@ test("favorite context menus track the pointer and rename aliases persist withou
   await page.keyboard.press("Shift+F10");
   await capture("favorite-keyboard-menu.png");
   await expect(
-    page.getByRole("menuitem", { name: "Rename", exact: true }),
+    page.getByRole("menuitem", { name: "Edit", exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await close();
@@ -1218,7 +1220,7 @@ for (const theme of ["light", "dark"] as const)
       tabId: state.activeTabId!,
     });
     state = workspaceReducer(state, {
-      type: "favorites/rename",
+      type: "favorites/edit",
       favoriteId: state.favorites[0].id,
       title: "Production requests",
     });
@@ -1236,7 +1238,7 @@ for (const theme of ["light", "dark"] as const)
       tabId: state.activeTabId!,
     });
     state = workspaceReducer(state, {
-      type: "favorites/rename",
+      type: "favorites/edit",
       favoriteId: state.favorites[1].id,
       title: "Production comparison",
     });

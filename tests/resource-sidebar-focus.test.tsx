@@ -22,6 +22,8 @@ vi.mock("@mantine/core", async () => {
     Group: component,
     Loader: component,
     Modal: component,
+    Stack: component,
+    Textarea: input,
     Select: component,
     Text: component,
     TextInput: input,

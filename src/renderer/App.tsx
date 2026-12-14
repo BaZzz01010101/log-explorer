@@ -896,8 +896,8 @@ export default function App() {
                   }}
                   refreshKey={environment?.awsEnabled ? 1 : 0}
                   onOpenFavorite={openFavorite}
-                  onRenameFavorite={(favoriteId, title) =>
-                    dispatch({ type: "favorites/rename", favoriteId, title })
+                  onEditFavorite={(favoriteId, edit) =>
+                    dispatch({ type: "favorites/edit", favoriteId, ...edit })
                   }
                   onMoveFavorite={moveFavorite}
                   onRemoveFavorite={(favoriteId) =>
@@ -916,7 +916,7 @@ export default function App() {
                   }
                   favorites={workspace.favorites}
                   onOpenFavorite={openFavorite}
-                  onRenameFavorite={(favoriteId, title) => dispatch({ type: "favorites/rename", favoriteId, title })}
+                  onEditFavorite={(favoriteId, edit) => dispatch({ type: "favorites/edit", favoriteId, ...edit })}
                   onMoveFavorite={moveFavorite}
                   onRemoveFavorite={(favoriteId) => dispatch({ type: "favorites/remove", favoriteId })}
                   onDropFavoriteResources={saveResourceFavorite}

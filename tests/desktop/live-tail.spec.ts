@@ -38,6 +38,8 @@ test.beforeEach(async ({}, testInfo) => {
     { path: "@timestamp", width: 210, pinned: true },
     { path: "@message", width: 700 },
   ];
+  if (testInfo.title.includes("newest first"))
+    state.preferences.timeOrder = "newest";
   if (testInfo.title.includes("without input")) {
     state.preferences.liveSleepBackgroundMinutes = 0.1;
     state.preferences.liveSleepIdleMinutes = 0.1;
@@ -540,6 +542,57 @@ test("reading older rows pauses following while events continue and Follow Live 
       ),
     )
     .toBeLessThan(80);
+});
+
+test("newest first Live keeps the rows in place at the oldest end and follows only at the top", async () => {
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await expect.poll(received).toBeGreaterThanOrEqual(1);
+  const follow = page.getByRole("button", { name: "Follow Live", exact: true });
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  // Sorting waits for Live to stop.
+  await expect(page.locator(".column-sort").first()).toHaveAttribute(
+    "data-tooltip",
+    "Live uses the default time order",
+  );
+  const times = async () =>
+    (await rows().allTextContents())
+      .map((text) => /\d\d:\d\d:\d\d\.\d{3}/.exec(text)?.[0] ?? "")
+      .filter(Boolean);
+  const viewer = page.locator(".viewer-scroll"),
+    box = (await viewer.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // The bottom holds the oldest events: reaching it does not follow Live.
+  // Rows measured on the way can grow the list after a wheel step.
+  await expect
+    .poll(async () => {
+      await page.mouse.wheel(0, 5000);
+      return viewer.evaluate(
+        (element) =>
+          element.scrollHeight - element.scrollTop - element.clientHeight,
+      );
+    })
+    .toBeLessThan(2);
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  const shown = await times();
+  expect([...shown].sort().reverse()).toEqual(shown);
+  const last = rows().last();
+  await last.click();
+  const id = await last.getAttribute("data-event-id");
+  const selected = page.locator(`.virtual-event[data-event-id='${id}']`);
+  const top = (await selected.boundingBox())!.y;
+  const prior = await received();
+  await expect.poll(received).toBeGreaterThan(prior + 1);
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  expect(Math.abs((await selected.boundingBox())!.y - top)).toBeLessThan(2);
+  // The top holds the newest event: scrolling up to it follows Live.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let step = 0; step < 4; step++) await page.mouse.wheel(0, -5000);
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  const newest = await received();
+  await expect.poll(received).toBeGreaterThan(newest);
+  await expect
+    .poll(() => viewer.evaluate((element) => element.scrollTop))
+    .toBeLessThan(2);
 });
 
 test("Run leaves Live explicitly and Stop retains received rows without late updates before another Run", async () => {

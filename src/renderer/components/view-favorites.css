@@ -100,3 +100,10 @@
 .saved-view-favorite-row.is-reordering {
   opacity: 0.55;
 }
+
+/* Source names line up like the explorer shows them. */
+.favorite-sources-input {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  white-space: pre;
+}

@@ -106,7 +106,11 @@ export function LogTableHeader<T>({
         >
           <button
             className="column-sort"
-            data-tooltip={`Sort by ${titleFor(columnPath(header.id))}`}
+            data-tooltip={
+              header.column.getCanSort()
+                ? `Sort by ${titleFor(columnPath(header.id))}`
+                : "Live uses the default time order"
+            }
             onClick={header.column.getToggleSortingHandler()}
             draggable={false}
             onDragStart={(event) => event.preventDefault()}

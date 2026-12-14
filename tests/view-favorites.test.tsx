@@ -21,10 +21,15 @@ vi.mock("@mantine/core", () => {
       );
   return {
     ...Object.fromEntries(
-      ["Button", "Group", "Modal", "Text", "TextInput"].map((name) => [
-        name,
-        component(name),
-      ]),
+      [
+        "Button",
+        "Group",
+        "Modal",
+        "Stack",
+        "Text",
+        "Textarea",
+        "TextInput",
+      ].map((name) => [name, component(name)]),
     ),
     Menu: Object.assign(component("Menu"), {
       ...Object.fromEntries(
@@ -74,7 +79,7 @@ function setup() {
     })),
     onOpen: vi.fn(),
     onRemove: vi.fn(),
-    onRename: vi.fn(),
+    onEdit: vi.fn(),
   };
 }
 const row = (id = "favorite-0") =>
@@ -103,7 +108,7 @@ async function click(node: ReactTestInstance) {
   return event;
 }
 
-it("offers concise favorite actions, preserves whole-row opening and keeps rename in its modal", async () => {
+it("offers concise favorite actions, preserves whole-row opening and edits the name and sources in a modal", async () => {
   const props = setup();
   await act(async () => {
     renderer = create(<ViewFavorites {...props} />);
@@ -114,11 +119,11 @@ it("offers concise favorite actions, preserves whole-row opening and keeps renam
   expect(items.map((node) => node.children)).toEqual([
     ["Open"],
     ["Open in new tab"],
-    ["Rename"],
+    ["Edit"],
     ["Delete"],
     ["Open"],
     ["Open in new tab"],
-    ["Rename"],
+    ["Edit"],
     ["Delete"],
   ]);
   await click(button("Orders view"));
@@ -134,20 +139,36 @@ it("offers concise favorite actions, preserves whole-row opening and keeps renam
     ["favorite-0", "double-click"],
     ["favorite-0", "new"],
   ]);
-  await click(menuItem("Rename"));
+  await click(menuItem("Edit"));
   const modal = renderer!.root.findAllByProps({ "data-control": "Modal" })[0];
   expect(modal.props.opened).toBe(true);
-  const name = modal.findByProps({ label: "Favorite name" });
+  const name = modal.findByProps({ label: "Name" });
   await act(async () =>
     name.props.onChange({ currentTarget: { value: " Revised view " } }),
+  );
+  const sources = modal.findByProps({ label: "Sources" });
+  await act(async () =>
+    sources.props.onChange({
+      currentTarget: {
+        value: "/aws/lambda/orders\n\n/aws/lambda/media | stream-a\n",
+      },
+    }),
   );
   await act(async () =>
     modal.findByType("form").props.onSubmit({ preventDefault() {} }),
   );
-  expect(props.onRename).toHaveBeenCalledExactlyOnceWith(
-    "favorite-0",
-    "Revised view",
-  );
+  expect(props.onEdit).toHaveBeenCalledExactlyOnceWith("favorite-0", {
+    title: "Revised view",
+    sources: [
+      [
+        expect.objectContaining({ logGroup: "/aws/lambda/orders" }),
+        expect.objectContaining({
+          logGroup: "/aws/lambda/media",
+          logStreams: ["stream-a"],
+        }),
+      ],
+    ],
+  });
   expect(modal.props.opened).toBe(false);
   expect(props.onRemove).not.toHaveBeenCalled();
 });

@@ -217,6 +217,27 @@ export function PreferencesEditor({
         </PreferenceOption>
         <PreferenceOption>
           <Select
+            label={
+              <SettingLabel
+                label="Default time order"
+                help="Orders views that have no column sort. Live always uses it."
+              />
+            }
+            aria-label="Default time order"
+            allowDeselect={false}
+            value={value.timeOrder ?? "oldest"}
+            data={[
+              { value: "oldest", label: "Oldest first" },
+              { value: "newest", label: "Newest first" },
+            ]}
+            onChange={(timeOrder) => {
+              if (timeOrder === "oldest" || timeOrder === "newest")
+                onChange({ timeOrder });
+            }}
+          />
+        </PreferenceOption>
+        <PreferenceOption>
+          <Select
             label="New column position"
             allowDeselect={false}
             value={value.newColumnPosition ?? "before-message"}

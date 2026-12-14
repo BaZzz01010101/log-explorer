@@ -259,7 +259,7 @@ for (const theme of behaviorThemes) {
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
       "Open",
       "Open in new tab",
-      "Rename",
+      "Edit",
       "Delete",
     ]);
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();

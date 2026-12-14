@@ -1,5 +1,5 @@
 import { ExplorerSidebar } from "./ExplorerSidebar";
-import type { FavoriteOpenMode } from "./ViewFavorites";
+import type { FavoriteEdit, FavoriteOpenMode } from "./ViewFavorites";
 import type { ResourceActionMode, ResourcePayload } from "../resource-drag";
 import type {
   Connection,
@@ -29,7 +29,7 @@ interface Props {
   ): void;
   onOpenFavorite?(id: string, mode?: FavoriteOpenMode): void;
   onRemoveFavorite?(id: string): void;
-  onRenameFavorite?(id: string, title: string): void;
+  onEditFavorite?(id: string, edit: FavoriteEdit): void;
   onMoveFavorite?(id: string, beforeId: string | null): void;
   onDropFavoriteResources?(payload: ResourcePayload): void;
   onManage(): void;

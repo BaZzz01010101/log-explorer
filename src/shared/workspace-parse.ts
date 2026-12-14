@@ -96,6 +96,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   highlightText: "",
   autoExpandFilterMatches: true,
   hybridFieldNavigation: true,
+  timeOrder: "oldest",
   newColumnPosition: "before-message",
   shortcuts: { ...DEFAULT_SHORTCUTS },
 };
@@ -560,6 +561,7 @@ export function parsePreferences(value: unknown): Preferences {
     ),
     autoExpandFilterMatches: raw.autoExpandFilterMatches !== false,
     hybridFieldNavigation: raw.hybridFieldNavigation !== false,
+    timeOrder: raw.timeOrder === "newest" ? "newest" : "oldest",
     newColumnPosition:
       raw.newColumnPosition === "first" ||
       raw.newColumnPosition === "after-message" ||

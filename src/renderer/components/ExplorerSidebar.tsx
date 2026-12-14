@@ -46,7 +46,11 @@ import {
   type ScrollPageTarget,
 } from "../useScrollPagination";
 import { ResourceDragLabel } from "./ResourceDragLabel";
-import { ViewFavorites, type FavoriteOpenMode } from "./ViewFavorites";
+import {
+  ViewFavorites,
+  type FavoriteEdit,
+  type FavoriteOpenMode,
+} from "./ViewFavorites";
 import { SourceDetails, type SourceDetailsResource } from "./SourceDetails";
 import type { ResourceActionMode, ResourcePayload } from "../resource-drag";
 import {
@@ -74,7 +78,7 @@ interface Props {
   ): void;
   onOpenFavorite?(id: string, mode?: FavoriteOpenMode): void;
   onRemoveFavorite?(id: string): void;
-  onRenameFavorite?(id: string, title: string): void;
+  onEditFavorite?(id: string, edit: FavoriteEdit): void;
   onMoveFavorite?(id: string, beforeId: string | null): void;
   onDropFavoriteResources?(payload: ResourcePayload): void;
   onManage(): void;
@@ -556,7 +560,7 @@ export function ExplorerSidebar(props: Props) {
         favorites={props.favorites}
         onOpen={props.onOpenFavorite}
         onRemove={props.onRemoveFavorite}
-        onRename={props.onRenameFavorite}
+        onEdit={props.onEditFavorite}
         onMove={props.onMoveFavorite}
         onDropResources={props.onDropFavoriteResources}
       />

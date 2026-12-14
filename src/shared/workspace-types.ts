@@ -112,7 +112,13 @@ export type WorkspaceAction =
   | { type: "preferences/update"; patch: Partial<Preferences> }
   | { type: "favorites/save"; tabId: string }
   | { type: "favorites/save-resources"; payload: ResourcePayload }
-  | { type: "favorites/rename"; favoriteId: string; title: string }
+  | {
+      type: "favorites/edit";
+      favoriteId: string;
+      title: string;
+      /** New sources of each saved tab, in order. */
+      sources?: LogSource[][];
+    }
   /** Moves a favorite before `beforeFavoriteId`, or to the end when it is null. */
   | {
       type: "favorites/move";

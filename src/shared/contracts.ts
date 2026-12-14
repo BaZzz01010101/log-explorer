@@ -296,6 +296,8 @@ export interface Preferences {
   autoExpandFilterMatches?: boolean;
   /** Up and Down move through the JSON fields of unfolded Hybrid rows. */
   hybridFieldNavigation?: boolean;
+  /** Time order of views without a column sort; Live always uses it. */
+  timeOrder?: "oldest" | "newest";
   newColumnPosition?: NewColumnPosition;
   /** Source name formats for badges and the Source column. */
   sourceNameFormats?: import("./display-rules").SourceNameFormats;

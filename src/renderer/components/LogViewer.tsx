@@ -267,6 +267,11 @@ export function LogViewer({
   onScrollPositionChange,
 }: LogViewerProps) {
   const commands = useAppCommands();
+  const liveActive = liveState !== undefined && liveState !== "stopped";
+  // Live always uses the default time order; starting it drops a column sort.
+  const activeSort = liveActive ? undefined : view.sort;
+  /** New events arrive at the top and older pages load at the bottom. */
+  const newestFirst = !activeSort && preferences.timeOrder === "newest";
   const highlightText = view.highlightText ?? preferences.highlightText;
   const highlightColor =
     preferences.highlightTextColors?.[preferences.theme] ?? "yellow";
@@ -397,13 +402,15 @@ export function LogViewer({
   );
   const [positionedScope, setPositionedScope] = useState("");
   const scrollLock = useRef<RecentScrollLock | null>(null);
+  /** Newest first: keeps the bar of a loading older page in view at the bottom. */
+  const revealOlderBar = useRef(false);
   const recentScope = useRef("");
   if (pagination?.scope && recentScope.current !== pagination.scope) {
     recentScope.current = pagination.scope;
     // A new Recent query starts pinned to the newest event at the bottom.
     scrollLock.current =
       pagination.direction === "older" && !pagination.loadingOlder && (events.length === 0 || loading)
-        ? { kind: "bottom" }
+        ? { kind: newestFirst ? "top" : "bottom" }
         : null;
   }
   const rowsRef = useRef<string[]>([]);
@@ -411,10 +418,18 @@ export function LogViewer({
   const applyScrollLock = () => {
     const scroll = scrollRef.current;
     const lock = scrollLock.current;
+    if (scroll && revealOlderBar.current && loadingOlder) {
+      const bottom = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+      if (scroll.scrollTop < bottom - 0.5) scroll.scrollTop = bottom;
+    }
     if (!scroll || !lock) return;
     if (lock.kind === "bottom") {
       const bottom = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
       if (Math.abs(scroll.scrollTop - bottom) > 0.5) scroll.scrollTop = bottom;
+      return;
+    }
+    if (lock.kind === "top") {
+      if (scroll.scrollTop > 0.5) scroll.scrollTop = 0;
       return;
     }
     if (performance.now() > lock.expires) {
@@ -443,11 +458,13 @@ export function LogViewer({
   applyScrollLockRef.current = applyScrollLock;
   const releaseScrollLock = () => {
     scrollLock.current = releasedByInput(scrollLock.current);
+    revealOlderBar.current = false;
   };
   const recentPaging = pagination?.direction === "older";
   useScrollPagination(scrollRef, {
     scope: pagination?.scope ?? "no-query",
-    edge: "bottom",
+    // Newer pages join the newest end of the list.
+    edge: newestFirst ? "top" : "bottom",
     enabled: !recentPaging,
     targets: pagination?.pageKey && !recentPaging
       ? [{ key: pagination.pageKey, load: pagination.onLoad }]
@@ -472,17 +489,24 @@ export function LogViewer({
   const loadingOlder = Boolean(olderRequested) || Boolean(pagination?.loadingOlder);
   /**
    * Requests the next older Recent page. The current first row becomes the
-   * first visible row once the page arrives; `keepBottom` keeps the initial
-   * bottom pin instead (an underfull view filling itself).
+   * first visible row once the page arrives; `keepPinned` keeps the initial
+   * pin instead (an underfull view filling itself). Newest first, the page
+   * is appended at the bottom, which moves no visible row.
    */
-  const requestOlderPage = (keepBottom = false) => {
+  const requestOlderPage = (keepPinned = false) => {
     const scroll = scrollRef.current;
     const key = pagination?.pageKey;
     if (!recentPaging || !scroll || !key || loading || requestedOlderKey.current === key || (rowsRef.current.length > 0 && positionedScope !== pagination.scope))
       return false;
     requestedOlderKey.current = key;
     const first = rowsRef.current[0];
-    if (!keepBottom || scrollLock.current?.kind !== "bottom")
+    const pinned = scrollLock.current?.kind === "bottom" || scrollLock.current?.kind === "top";
+    if (newestFirst) {
+      if (!keepPinned || !pinned) {
+        scrollLock.current = null;
+        revealOlderBar.current = true;
+      }
+    } else if (!keepPinned || !pinned)
       scrollLock.current = first
         ? {
             kind: "row",
@@ -497,9 +521,10 @@ export function LogViewer({
     pagination.onLoad();
     return true;
   };
-  /** Keyboard paging at the top: request a page, or keep a loading bar in view. */
+  /** Keyboard paging at the oldest end: request a page, or keep a loading bar in view. */
   const requestOlderFromKeyboard = () => {
-    if (!requestOlderPage() && loadingOlder && scrollRef.current) scrollRef.current.scrollTop = 0;
+    const scroll = scrollRef.current;
+    if (!requestOlderPage() && loadingOlder && scroll) scroll.scrollTop = newestFirst ? scroll.scrollHeight : 0;
   };
   const detailHeights = useRef(new WeakMap<LogEvent, number>());
   const [inspectorMode, setInspectorMode] = useState("structured");
@@ -733,11 +758,21 @@ export function LogViewer({
   // Keep its reference stable so that reset cannot schedule another render loop.
   const sorting = useMemo<SortingState>(
     () =>
-      view.sort ? [{ id: columnId(view.sort.path), desc: view.sort.desc }] : [],
-    [view.sort?.path, view.sort?.desc],
+      activeSort ? [{ id: columnId(activeSort.path), desc: activeSort.desc }] : [],
+    [activeSort?.path, activeSort?.desc],
   );
+  // Events are kept oldest first.
+  const orderedRows = useMemo(
+    () => (newestFirst ? [...filteredRows].reverse() : filteredRows),
+    [filteredRows, newestFirst],
+  );
+  useEffect(() => {
+    // Live keeps the default time order, also after it stops.
+    if (liveActive && view.sort) onViewChange({ ...view, sort: undefined });
+  }, [liveActive]);
   const table = useReactTable({
-    data: filteredRows,
+    data: orderedRows,
+    enableSorting: !liveActive,
     columns: defs,
     getRowId: (row) => row.event.id,
     getCoreRowModel: getCoreRowModel(),
@@ -883,8 +918,9 @@ export function LogViewer({
   useEffect(() => {
     // Selection changes by the viewer release the lock first, so only row
     // updates re-select the newest event here.
-    if (scrollLock.current?.kind !== "bottom" || pagination?.direction !== "older" || !rows.length) return;
-    const latest = rows[newestIndex(rows.map((row) => row.original.event.timestamp))]!;
+    const kind = scrollLock.current?.kind;
+    if ((kind !== "bottom" && kind !== "top") || pagination?.direction !== "older" || !rows.length) return;
+    const latest = rows[newestFirst ? 0 : newestIndex(rows.map((row) => row.original.event.timestamp))]!;
     if (selection.selectedId !== latest.original.event.id) selection.select(latest.original.event.id);
   }, [rows, pagination?.direction, pagination?.scope, loading]);
   const selectedEventIds = new Set(selection.selectedIds);
@@ -915,6 +951,8 @@ export function LogViewer({
     if (olderRequested && pagination.pageKey !== olderRequested) setOlderRequested(null);
     const lock = scrollLock.current;
     const scroll = scrollRef.current;
+    // The bar opens below the last row and stays in view until the page lands.
+    if (!loadingOlder) revealOlderBar.current = false;
     if (lock?.kind !== "row" || !scroll) return;
     if (lock.phase === "tracking" && loadingOlder && lock.awaitingIndicator) {
       // The bar opens above the first row: bring it into view.
@@ -930,7 +968,8 @@ export function LogViewer({
   // An underfull initial view keeps loading older pages while pinned to the bottom.
   useEffect(() => {
     const scroll = scrollRef.current;
-    if (scrollLock.current?.kind === "bottom" && scroll && scroll.scrollHeight <= scroll.clientHeight + 1)
+    const kind = scrollLock.current?.kind;
+    if ((kind === "bottom" || kind === "top") && scroll && scroll.scrollHeight <= scroll.clientHeight + 1)
       requestOlderPage(true);
   });
   // Every render (row measurement, highlights, prepended pages) re-applies the lock.
@@ -1019,6 +1058,7 @@ export function LogViewer({
     owned: () =>
       (followLive && liveState === "streaming") ||
       scrollLock.current?.kind === "bottom" ||
+      scrollLock.current?.kind === "top" ||
       scrollLock.current?.phase === "tracking",
     takeOver: () => {
       scrollLock.current = null;
@@ -1126,15 +1166,21 @@ export function LogViewer({
     apply();
   }, [rows, filtering, localSearch]);
   const inspectedIndex = selection.index;
+  /** The end of the list that holds the newest event, if either does. */
+  const newestEnd = (): "top" | "bottom" | null => {
+    if (newestFirst) return "top";
+    if (!rows.length) return "bottom";
+    const last = rows.at(-1)!.original.event.timestamp;
+    return rows.some((row) => row.original.event.timestamp > last) ? null : "bottom";
+  };
   /**
-   * Keyboard navigation that reaches the last row follows Live. Only while the
-   * newest event is last: in another sort order following would jump away.
+   * Keyboard navigation that reaches the newest row follows Live. Only while
+   * that row ends the list: in another sort order following would jump away.
    */
-  const followAtLastRow = (index: number) => {
-    if (liveState !== "streaming" || index < 0 || index !== rows.length - 1)
-      return false;
-    const last = rows[index]!.original.event.timestamp;
-    if (rows.some((row) => row.original.event.timestamp > last)) return false;
+  const followAtNewest = (index: number) => {
+    if (liveState !== "streaming" || index < 0) return false;
+    const end = newestEnd();
+    if (index !== (end === "top" ? 0 : end === "bottom" ? rows.length - 1 : -1)) return false;
     onResumeLiveFollow?.();
     return Boolean(onResumeLiveFollow);
   };
@@ -1152,6 +1198,11 @@ export function LogViewer({
   }, [rows, revealEvent, virtualizer]);
   useLayoutEffect(() => {
     if (!followLive || liveState !== "streaming" || !rows.length) return;
+    if (newestFirst) {
+      const scroll = scrollRef.current;
+      if (scroll && scroll.scrollTop > 0) scroll.scrollTop = 0;
+      return;
+    }
     let latest = 0;
     for (let index = 1; index < rows.length; index++)
       if (
@@ -1161,10 +1212,87 @@ export function LogViewer({
         latest = index;
     virtualizer.scrollToIndex(latest, { align: "end" });
     return () => virtualizer.cancelScroll();
-  }, [events, rows, followLive, liveState, virtualizer, layoutKey, expansion.revision]);
+  }, [events, rows, followLive, liveState, virtualizer, layoutKey, expansion.revision, newestFirst]);
+  // Rows added above the visible ones or removed from the top (Live newest
+  // first, newer pages, evicted events) leave the rows on screen in place.
+  const orderKey = JSON.stringify([activeSort, newestFirst, view.localSearch, view.level, view.levels, view.hiddenSources]);
+  const insertAnchor = useRef<{ id: string; offset: number; started: number } | null>(null);
+  const anchoredRows = useRef({ ids: eventIds, key: orderKey });
+  if (anchoredRows.current.ids !== eventIds) {
+    const previous = anchoredRows.current;
+    anchoredRows.current = { ids: eventIds, key: orderKey };
+    insertAnchor.current = null;
+    const scroll = scrollRef.current;
+    if (
+      scroll &&
+      previous.key === orderKey &&
+      previous.ids.length > 0 &&
+      eventIds.length > 0 &&
+      previous.ids[0] !== eventIds[0] &&
+      !(followLive && liveState === "streaming") &&
+      !scrollLock.current
+    ) {
+      // The DOM still shows the previous rows here.
+      const header = scroll.querySelector<HTMLElement>(".log-table-header")?.getBoundingClientRect().height ?? 0;
+      const top = scroll.getBoundingClientRect().top + header;
+      for (const element of scroll.querySelectorAll<HTMLElement>(".virtual-event[data-event-id]")) {
+        const bounds = element.getBoundingClientRect();
+        if (bounds.bottom <= top + 0.5 || (insertAnchor.current && bounds.top - top >= insertAnchor.current.offset)) continue;
+        insertAnchor.current = { id: element.dataset.eventId!, offset: bounds.top - top, started: performance.now() };
+      }
+    }
+  }
+  const applyInsertAnchor = () => {
+    const anchor = insertAnchor.current;
+    const scroll = scrollRef.current;
+    if (!anchor || !scroll) return;
+    if (
+      scrollLock.current ||
+      (followLive && liveState === "streaming") ||
+      userScroll.current.pointer ||
+      userScroll.current.inputAt > anchor.started ||
+      performance.now() - anchor.started > 500
+    ) {
+      insertAnchor.current = null;
+      return;
+    }
+    const header = scroll.querySelector<HTMLElement>(".log-table-header")?.getBoundingClientRect().height ?? 0;
+    const top = scroll.getBoundingClientRect().top + header;
+    const element = scroll.querySelector<HTMLElement>(`.virtual-event[data-event-id="${CSS.escape(anchor.id)}"]`);
+    if (element) {
+      const delta = element.getBoundingClientRect().top - top - anchor.offset;
+      if (Math.abs(delta) > 0.5) scroll.scrollTop += delta;
+      return;
+    }
+    // Not rendered at its new index yet: place it from measurements.
+    const index = eventIds.indexOf(anchor.id);
+    const item = index >= 0 ? virtualizer.measurementsCache[index] : undefined;
+    const list = scroll.querySelector<HTMLElement>(".virtual-events");
+    if (!item || !list) {
+      insertAnchor.current = null;
+      return;
+    }
+    const base = list.getBoundingClientRect().top - top + scroll.scrollTop;
+    scroll.scrollTop = Math.max(0, base + item.start - anchor.offset);
+  };
+  const applyInsertAnchorRef = useRef(applyInsertAnchor);
+  applyInsertAnchorRef.current = applyInsertAnchor;
+  useLayoutEffect(() => applyInsertAnchorRef.current());
+  useEffect(() => {
+    if (!insertAnchor.current) return;
+    let frame = requestAnimationFrame(function settle() {
+      applyInsertAnchorRef.current();
+      if (insertAnchor.current) frame = requestAnimationFrame(settle);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [eventIds]);
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     if (!loading || pagination?.direction === "older" || rows.length === 0 || !scroll) return;
+    if (newestFirst) {
+      if (scroll.scrollTop <= 96) scroll.scrollTop = 0;
+      return;
+    }
     const indicator = scroll.querySelector('[data-loading-position="more"]');
     const addedHeight = indicator?.getBoundingClientRect().height ?? 0;
     const distance =
@@ -1774,8 +1902,11 @@ export function LogViewer({
                   if (scroll.scrollTop <= 1) lock.offset = header;
                   else if (row) lock.offset = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
                 } else if (
-                  scroll.scrollTop <= 1 &&
+                  (newestFirst
+                    ? scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1
+                    : scroll.scrollTop <= 1) &&
                   lock?.kind !== "bottom" &&
+                  lock?.kind !== "top" &&
                   (userScroll.current.pointer || performance.now() - userScroll.current.inputAt < 1000)
                 )
                   requestOlderPage();
@@ -1796,37 +1927,31 @@ export function LogViewer({
                 releaseScrollLock();
                 userScroll.current.pointer = true;
               }}
+              onKeyDownCapture={() => {
+                insertAnchor.current = null;
+              }}
               onWheel={(event) => {
                 releaseScrollLock();
                 userScroll.current.inputAt = performance.now();
-                if (event.deltaY < 0 && event.currentTarget.scrollTop <= 1) requestOlderPage();
-                if (event.deltaY < 0) onPauseLiveFollow?.();
-                else if (event.deltaY > 0) {
-                  const scroll = event.currentTarget;
-                  let nested = event.target as HTMLElement | null;
-                  let consumesScroll = false;
-                  while (nested && nested !== scroll) {
-                    if (
-                      nested.scrollHeight -
-                        nested.scrollTop -
-                        nested.clientHeight >
-                        2 &&
-                      /^(auto|scroll)$/.test(getComputedStyle(nested).overflowY)
-                    ) {
-                      consumesScroll = true;
-                      break;
-                    }
-                    nested = nested.parentElement;
-                  }
-                  if (
-                    !consumesScroll &&
-                    scroll.scrollHeight -
-                      scroll.scrollTop -
-                      scroll.clientHeight <=
-                      2
-                  )
-                    onResumeLiveFollow?.();
+                const scroll = event.currentTarget;
+                const atTop = scroll.scrollTop <= 1;
+                const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 2;
+                if (newestFirst ? event.deltaY > 0 && atBottom : event.deltaY < 0 && atTop) requestOlderPage();
+                if (!event.deltaY) return;
+                // Scrolling toward the end with the newest event resumes
+                // following once it is reached; any other scrolling pauses it.
+                const end = newestEnd();
+                if (!end || (end === "top") !== event.deltaY < 0) {
+                  onPauseLiveFollow?.();
+                  return;
                 }
+                for (let nested = event.target as HTMLElement | null; nested && nested !== scroll; nested = nested.parentElement) {
+                  const room = event.deltaY > 0 ? nested.scrollHeight - nested.scrollTop - nested.clientHeight : nested.scrollTop;
+                  if (room > 2 && /^(auto|scroll)$/.test(getComputedStyle(nested).overflowY)) return;
+                }
+                // This step reaching the end counts: arriving rows can move it.
+                const distance = end === "top" ? scroll.scrollTop : scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+                if (distance - Math.abs(event.deltaY) <= 2) onResumeLiveFollow?.();
               }}
               onTouchMove={() => {
                 userScroll.current.inputAt = performance.now();
@@ -1946,11 +2071,15 @@ export function LogViewer({
                     scroll.scrollTop = Math.max(0, destination.scrollTop + offset);
                     selection.select(rows[destination.index]!.original.event.id, { range: event.shiftKey });
                     // Following keeps its own position at the newest row.
-                    if (event.key === "PageUp" || event.shiftKey || !followAtLastRow(destination.index))
+                    if (event.shiftKey || !followAtNewest(destination.index))
                       settlePage(destination.index, event.key === "PageUp" ? "up" : "down");
                   }
-                  // Fewer rows above than a page: the page reaches the first row.
-                  if (event.key === "PageUp" && (destination?.index ?? selection.index) === 0) {
+                  // Fewer rows than a page toward the oldest end: the page reaches it.
+                  if (
+                    event.key === (newestFirst ? "PageDown" : "PageUp") &&
+                    rows.length > 0 &&
+                    (destination?.index ?? selection.index) === (newestFirst ? rows.length - 1 : 0)
+                  ) {
                     event.preventDefault();
                     requestOlderFromKeyboard();
                   }
@@ -2017,18 +2146,23 @@ export function LogViewer({
                 if (direction) {
                   event.preventDefault();
                   onPauseLiveFollow?.();
-                  const fromFirst = selection.index === 0;
+                  const fromOldestEnd =
+                    rows.length > 0 && selection.index === (newestFirst ? rows.length - 1 : 0);
                   const index = selection.move(direction, {
                     range: event.shiftKey,
                     additive:
                       event.shiftKey && (event.ctrlKey || event.metaKey),
                   });
                   if (index >= 0) revealIndex(index);
-                  if ((direction === "last" || direction === "next") && !event.shiftKey)
-                    followAtLastRow(index);
-                  // Home or Up on the first row asks for older Recent events;
-                  // Home elsewhere only moves to the first row.
-                  if (fromFirst && (direction === "first" || (direction === "previous" && !event.shiftKey)))
+                  if (!event.shiftKey) followAtNewest(index);
+                  // Home or Up on the first row asks for older Recent events
+                  // (End or Down on the last row, newest first); elsewhere
+                  // Home or End only moves to that row.
+                  if (
+                    fromOldestEnd &&
+                    (direction === (newestFirst ? "last" : "first") ||
+                      (direction === (newestFirst ? "next" : "previous") && !event.shiftKey))
+                  )
                     requestOlderFromKeyboard();
                 } else if (event.key === "Enter" && selection.selectedId) {
                   event.preventDefault();
@@ -2106,7 +2240,10 @@ export function LogViewer({
                       }}
                     />
                   )}
-                  {loadingOlder && <EventLoadingIndicator position="older" />}
+                  {loadingOlder && !newestFirst && <EventLoadingIndicator position="older" />}
+                  {loading && newestFirst && !pagination?.loadingOlder && (
+                    <EventLoadingIndicator position="more" />
+                  )}
                   <div
                     className="virtual-events"
                     style={{
@@ -2479,9 +2616,10 @@ export function LogViewer({
                       );
                     })}
                   </div>
+                  {loadingOlder && newestFirst && <EventLoadingIndicator position="older" />}
                 </>
               )}
-              {loading && rows.length > 0 && !pagination?.loadingOlder && (
+              {loading && rows.length > 0 && !pagination?.loadingOlder && !newestFirst && (
                 <EventLoadingIndicator position="more" />
               )}
             </div>

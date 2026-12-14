@@ -6,11 +6,27 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useDroppable } from "@dnd-kit/core";
-import { Button, Group, Modal, Text, TextInput } from "@mantine/core";
+import {
+  Button,
+  Group,
+  Modal,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
 import { Menu } from "./AppMenu";
-import { IconLayoutColumns, IconStar, IconTrash } from "@tabler/icons-react";
-import type { ViewFavorite } from "../../shared/contracts";
-import { favoriteTooltip } from "../favorite-tooltip";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconLayoutColumns,
+  IconPencil,
+  IconStar,
+  IconTrash,
+} from "@tabler/icons-react";
+import type { LogSource, ViewFavorite } from "../../shared/contracts";
+import { parseSourcesText, sourcesText } from "../../shared/favorite-sources";
+import { logTabLabel } from "../../shared/workspace-entries";
 import { InlineDeleteConfirmation } from "./InlineDeleteConfirmation";
 import { SOURCE_DROP_EVENT } from "./ResourceDragLabel";
 import type { ResourcePayload } from "../resource-drag";
@@ -19,11 +35,104 @@ import "./view-favorites.css";
 /** Reuse the favorite's open tab or the preview tab, or open another tab. */
 export type FavoriteOpenMode = "reuse" | "new" | "double-click";
 
+export interface FavoriteEdit {
+  title: string;
+  /** New sources of each saved tab, in order. */
+  sources: LogSource[][];
+}
+
+function EditFavoriteDialog({
+  favorite,
+  opened,
+  onClose,
+  onEdit,
+}: {
+  favorite: ViewFavorite;
+  opened: boolean;
+  onClose(): void;
+  onEdit?(id: string, edit: FavoriteEdit): void;
+}) {
+  const [name, setName] = useState(favorite.title);
+  const [texts, setTexts] = useState<string[]>([]);
+  useEffect(() => {
+    if (!opened) return;
+    setName(favorite.title);
+    setTexts(favorite.tabs.map((tab) => sourcesText(tab.sources)));
+  }, [opened]);
+  const results = favorite.tabs.map((tab, index) =>
+    parseSourcesText(texts[index] ?? "", tab, favorite.connections),
+  );
+  const valid =
+    name.trim() !== "" && results.every((result) => "sources" in result);
+  return (
+    <Modal opened={opened} onClose={onClose} title="Edit favorite" size="lg">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid) return;
+          onEdit?.(favorite.id, {
+            title: name.trim(),
+            sources: results.map((result) =>
+              "sources" in result ? result.sources : [],
+            ),
+          });
+          onClose();
+        }}
+      >
+        <Stack gap="sm">
+          <TextInput
+            label="Name"
+            data-autofocus
+            maxLength={120}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+          {favorite.tabs.map((tab, index) => {
+            const result = results[index]!;
+            return (
+              <Textarea
+                key={tab.id}
+                label={
+                  favorite.tabs.length > 1
+                    ? `Sources of ${logTabLabel(tab)}`
+                    : "Sources"
+                }
+                description="One log group per line. Add | and a stream name to read one stream."
+                classNames={{ input: "favorite-sources-input" }}
+                autosize
+                minRows={3}
+                maxRows={12}
+                spellCheck={false}
+                value={texts[index] ?? ""}
+                error={"error" in result ? result.error : undefined}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setTexts((current) =>
+                    current.map((text, at) => (at === index ? value : text)),
+                  );
+                }}
+              />
+            );
+          })}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!valid}>
+              Save
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
+}
+
 function FavoriteItem({
   favorite,
   onOpen,
   onRemove,
-  onRename,
+  onEdit,
   opened,
   onMenuChange,
   onMoveUp,
@@ -45,10 +154,9 @@ function FavoriteItem({
   favorite: ViewFavorite;
   onOpen?(id: string, mode?: FavoriteOpenMode): void;
   onRemove?(id: string): void;
-  onRename?(id: string, title: string): void;
+  onEdit?(id: string, edit: FavoriteEdit): void;
 }) {
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(favorite.title);
+  const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const requestDelete = () => {
     setConfirmingDelete(true);
@@ -105,11 +213,6 @@ function FavoriteItem({
               aria-description={
                 favorite.split ? "Saved split view" : "Saved view"
               }
-              data-tooltip={
-                opened || confirmingDelete
-                  ? undefined
-                  : favoriteTooltip(favorite)
-              }
             >
               {favorite.split ? (
                 <IconLayoutColumns size={14} />
@@ -150,21 +253,29 @@ function FavoriteItem({
             Open in new tab
           </Menu.Item>
           <Menu.Item
-            onClick={() => {
-              setName(favorite.title);
-              setRenaming(true);
-            }}
+            leftSection={<IconPencil size={14} />}
+            onClick={() => setEditing(true)}
           >
-            Rename
+            Edit
           </Menu.Item>
           {(onMoveUp || onMoveDown) && (
             <>
-              <Menu.Item disabled={!onMoveUp} onClick={onMoveUp}>
+              <Menu.Divider />
+              <Menu.Item
+                leftSection={<IconArrowUp size={14} />}
+                disabled={!onMoveUp}
+                onClick={onMoveUp}
+              >
                 Move up
               </Menu.Item>
-              <Menu.Item disabled={!onMoveDown} onClick={onMoveDown}>
+              <Menu.Item
+                leftSection={<IconArrowDown size={14} />}
+                disabled={!onMoveDown}
+                onClick={onMoveDown}
+              >
                 Move down
               </Menu.Item>
+              <Menu.Divider />
             </>
           )}
           <Menu.Item
@@ -176,37 +287,12 @@ function FavoriteItem({
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      <Modal
-        opened={renaming}
-        onClose={() => setRenaming(false)}
-        title="Rename favorite"
-        size="sm"
-      >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!name.trim()) return;
-            onRename?.(favorite.id, name.trim());
-            setRenaming(false);
-          }}
-        >
-          <TextInput
-            label="Favorite name"
-            data-autofocus
-            maxLength={120}
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
-          />
-          <Group justify="flex-end" mt="md">
-            <Button variant="default" onClick={() => setRenaming(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!name.trim()}>
-              Rename
-            </Button>
-          </Group>
-        </form>
-      </Modal>
+      <EditFavoriteDialog
+        favorite={favorite}
+        opened={editing}
+        onClose={() => setEditing(false)}
+        onEdit={onEdit}
+      />
     </>
   );
 }
@@ -215,7 +301,7 @@ export function ViewFavorites({
   favorites,
   onOpen,
   onRemove,
-  onRename,
+  onEdit,
   onMove,
   onDropResources,
   dropId = "view-favorites",
@@ -223,7 +309,7 @@ export function ViewFavorites({
   favorites: ViewFavorite[];
   onOpen?(id: string, mode?: FavoriteOpenMode): void;
   onRemove?(id: string): void;
-  onRename?(id: string, title: string): void;
+  onEdit?(id: string, edit: FavoriteEdit): void;
   /** Moves a favorite before another one, or to the end when `beforeId` is null. */
   onMove?(id: string, beforeId: string | null): void;
   /** Saves log groups, streams or sources dragged from an Explorer. */
@@ -408,7 +494,7 @@ export function ViewFavorites({
             }
             onOpen={onOpen}
             onRemove={onRemove}
-            onRename={onRename}
+            onEdit={onEdit}
           />
         ))}
         {!favorites.length && (
